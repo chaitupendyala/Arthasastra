@@ -12,6 +12,39 @@ reachable on your home network and, through your Cloudflare Tunnel, from anywher
   subscriptions.
 - Everything is stored in one encrypted SQLite file, backed up nightly.
 
+## Screenshots
+
+All figures below are fake demo data from `tests/demo_server.rs`.
+
+**Home** (desktop): this month's spending, income and what's left, spending by category, salary, and net worth.
+
+![Home on desktop](docs/screenshots/desktop-home.png)
+
+<table>
+  <tr>
+    <td width="33%"><img src="docs/screenshots/phone-home.png" alt="Home on a phone"></td>
+    <td width="33%"><img src="docs/screenshots/phone-home-dark.png" alt="Home on a phone, dark mode"></td>
+    <td width="33%"><img src="docs/screenshots/phone-digest.png" alt="An update opened from a push notification"></td>
+  </tr>
+  <tr>
+    <td align="center">Phone</td>
+    <td align="center">Phone, dark mode</td>
+    <td align="center">An update, opened from a notification</td>
+  </tr>
+</table>
+
+**Activity**: every transaction, grouped by day, with search and filters.
+
+![Activity](docs/screenshots/desktop-activity.png)
+
+**Accounts**: what you own and owe, linked banks and manual accounts.
+
+![Accounts](docs/screenshots/desktop-accounts.png)
+
+**Dark mode** follows your system setting.
+
+![Home in dark mode](docs/screenshots/desktop-home-dark.png)
+
 ## How it works
 
 One Rust service (`arthasastr`) with an encrypted SQLite database, plus a

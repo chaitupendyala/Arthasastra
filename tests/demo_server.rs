@@ -58,7 +58,7 @@ async fn demo_server() {
         vec![
             txn("n1", "acc-cc", 7.85, &d(0), "SQ *MOZART'S COFFEE", Some("Mozart's Coffee"), true, None, ("FOOD_AND_DRINK", "FOOD_AND_DRINK_COFFEE")),
             txn("n2", "acc-cc", 54.12, &d(0), "H-E-B #455", Some("H-E-B"), true, None, ("FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES")),
-            txn("n3", "acc-chk", 120.0, &d(1), "ZELLE TO SOWMYA", None, false, None, ("TRANSFER_OUT", "TRANSFER_OUT_ACCOUNT_TRANSFER")),
+            txn("n3", "acc-chk", 120.0, &d(1), "ZELLE TRANSFER", None, false, None, ("TRANSFER_OUT", "TRANSFER_OUT_ACCOUNT_TRANSFER")),
             txn("n4", "acc-cc", 64.30, &d(1), "TARGET 00012", Some("Target"), false, None, ("GENERAL_MERCHANDISE", "GENERAL_MERCHANDISE_SUPERSTORES")),
         ],
         vec![],
