@@ -3,6 +3,8 @@
 A private expense tracker for one person, running on a Raspberry Pi and
 reachable on your home network and, through your Cloudflare Tunnel, from anywhere.
 
+Read how I built it: [Self-Hosted Expense Tracker on a Raspberry Pi with Plaid and Rust](https://chaitalks.tech/posts/self-hosted-expense-tracker-raspberry-pi-plaid-rust/).
+
 - Pulls transactions from your banks through Plaid six times a day.
 - After each sync that finds something new, sends one push notification to
   every device you own, listing the new transactions by account. Tapping it
