@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}Settings · Arthaśāstṛ{% endblock %}
+{% block header %}
+<a class="head-logo" href="/" aria-label="Arthaśāstṛ home"><svg><use href="#i-mark"/></svg></a>
+<div class="head-title"><h1>Settings</h1></div>
+{% endblock %}
+{% block content %}
+
+<ul class="rows">
+  <li><a class="row-link" href="/connections"><div class="grow"><div>Banks</div><div class="muted small">{{ bank_summary }}</div></div><span class="chev"><svg><use href="#i-chev"/></svg></span></a></li>
+</ul>
+
+<section class="card">
+  <h2>Notifications</h2>
+  {% if push_enabled %}
+  <p class="muted small">Sending to ntfy topic <code>{{ push_topic }}</code>. Subscribe to it in the ntfy app on each device.</p>
+  <form method="post" action="/settings/test-push"><button class="wide" type="submit">Send a test notification</button></form>
+  {% else %}
+  <p class="muted small">Off. Set <code>NTFY_TOPIC</code> (and <code>NTFY_URL</code> if ntfy is not at http://ntfy) to turn on push notifications.</p>
+  {% endif %}
+</section>
+
+<section class="card">
+  <h2>Sync schedule</h2>
+  <p class="muted small">Every day at {{ schedule }} ({{ timezone }}). Next run {{ next_sync }}.</p>
+  <p class="muted small">Backups: {{ backup_note }}</p>
+</section>
+
+<section class="card">
+  <h2>Category rules</h2>
+  {% if rules.is_empty() %}
+  <p class="muted small">None yet. When you change a transaction's category you can tick "Always use this category" to create one.</p>
+  {% else %}
+  <ul class="rows">
+    {% for r in rules %}
+    <li><div class="grow"><div>{{ r.1 }}</div><div class="muted small">→ {{ r.2 }}</div></div>
+      <form method="post" action="/rules/{{ r.0 }}/delete"><button class="danger small-btn" type="submit">Delete</button></form></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+<form class="card" method="post" action="/settings/password">
+  <h2>Change password</h2>
+  <label>Current password<input type="password" name="current" required autocomplete="current-password"></label>
+  <label>New password<input type="password" name="password" required minlength="{{ min_len }}" autocomplete="new-password"></label>
+  <label>Confirm new password<input type="password" name="confirm" required minlength="{{ min_len }}" autocomplete="new-password"></label>
+  <button class="primary wide" type="submit">Change password</button>
+  <p class="muted small">Signs out every other device.</p>
+</form>
+
+<form method="post" action="/logout" class="stack"><button class="wide" type="submit">Sign out</button></form>
+{% endblock %}

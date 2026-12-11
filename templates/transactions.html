@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Activity · Arthaśāstṛ{% endblock %}
+{% block header %}
+<a class="head-logo" href="/" aria-label="Arthaśāstṛ home"><svg><use href="#i-mark"/></svg></a>
+<div class="head-title"><h1>Activity</h1>{% if filters_active %}<p>{{ total_label }}</p>{% endif %}</div>
+{% endblock %}
+{% block content %}
+
+<details class="filters"{% if filters_active %} open{% endif %}>
+  <summary><svg><use href="#i-search"/></svg>{% if filters_active %}Filters on · {{ total_label }}{% else %}Search and filter{% endif %}</summary>
+  <form method="get" action="/transactions" class="filter-grid">
+    <label class="full">Search<input type="search" name="q" value="{{ f.q }}" placeholder="Merchant, name or note"></label>
+    <label>Account
+      <select name="account"><option value="">All accounts</option>
+        {% for a in account_options %}<option value="{{ a.0 }}"{% if f.account == a.0.to_string() %} selected{% endif %}>{{ a.1 }}</option>{% endfor %}
+      </select></label>
+    <label>Category
+      <select name="category"><option value="">All categories</option>
+        {% for c in category_options %}<option value="{{ c.0 }}"{% if f.category == c.0.to_string() %} selected{% endif %}>{{ c.1 }}</option>{% endfor %}
+      </select></label>
+    <label>From<input type="date" name="from" value="{{ f.from }}"></label>
+    <label>To<input type="date" name="to" value="{{ f.to }}"></label>
+    <label>Min $<input type="text" inputmode="decimal" name="min" value="{{ f.min }}"></label>
+    <label>Max $<input type="text" inputmode="decimal" name="max" value="{{ f.max }}"></label>
+    <div class="full actions"><button class="primary" type="submit">Apply</button><a class="button" href="/transactions">Clear</a></div>
+  </form>
+</details>
+
+{% if groups.is_empty() %}
+<div class="card empty"><p class="muted">No transactions match.</p></div>
+{% endif %}
+
+{% for g in groups %}
+<section class="day">
+  <h2 class="day-head"><span>{{ g.label }}</span><span class="muted">{{ g.net }}</span></h2>
+  <ul class="rows txns">
+    {% for t in g.rows %}
+    <li{% if t.hidden %} class="is-hidden"{% endif %}>
+      <a class="row-link" href="/transactions/{{ t.id }}">
+        <span class="avatar" style="background: {{ t.color }}">{{ t.name.chars().next().unwrap_or('•') }}</span>
+        <div class="grow">
+          <div class="name">{{ t.name }}{% if t.pending %} <span class="badge">Pending</span>{% endif %}{% if t.hidden %} <span class="badge">Hidden</span>{% endif %}</div>
+          <div class="muted small">{{ t.category }} · {{ t.account }}{% if let Some(n) = t.note %} · {{ n }}{% endif %}</div>
+        </div>
+        <span class="amt{% if t.is_in %} pos{% endif %}">{{ t.amount }}</span>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+
+<div class="pager">
+  {% if let Some(p) = prev_page %}<a class="button" href="{{ p }}">Newer</a>{% endif %}
+  {% if let Some(n) = next_page %}<a class="button" href="{{ n }}">Older</a>{% endif %}
+</div>
+{% endblock %}

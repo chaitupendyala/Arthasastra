@@ -1,0 +1,55 @@
+services:
+  app:
+    build: .
+    image: arthasastr:latest
+    restart: unless-stopped
+    # Run as the Pi's normal user so ./data and ./backups stay readable by you.
+    user: "${ARTHA_UID:-1000}:${ARTHA_GID:-1000}"
+    env_file: .env
+    environment:
+      NTFY_URL: http://ntfy
+    volumes:
+      - ./data:/data
+      - ./backups:/backups
+    ports:
+      - "8090:8080"
+    depends_on:
+      - ntfy
+
+  # Push notifications. Phones subscribe to NTFY_PUBLIC_URL + NTFY_TOPIC.
+  # Login is required (deny-all by default) because ntfy is reachable from
+  # the internet through the Cloudflare tunnel. See README, "Away from home".
+  ntfy:
+    image: binwiederhier/ntfy:latest
+    command: serve
+    restart: unless-stopped
+    environment:
+      NTFY_BASE_URL: ${NTFY_PUBLIC_URL:-http://localhost:8091}
+      NTFY_CACHE_FILE: /var/cache/ntfy/cache.db
+      NTFY_AUTH_FILE: /var/lib/ntfy/auth.db
+      NTFY_AUTH_DEFAULT_ACCESS: deny-all
+      NTFY_BEHIND_PROXY: "true"
+      # iPhones can only be woken through Apple's servers; ntfy.sh relays a
+      # content-free "poll now" ping, then the app fetches the message from
+      # your Pi. Remove this line if you only use Android.
+      NTFY_UPSTREAM_BASE_URL: https://ntfy.sh
+    volumes:
+      - ./ntfy-cache:/var/cache/ntfy
+      - ./ntfy-lib:/var/lib/ntfy
+    ports:
+      - "8091:80"
+
+  # Connector for this app's own Cloudflare tunnel. Started only when
+  # COMPOSE_PROFILES=tunnel is in .env. In the Cloudflare dashboard, point
+  # this tunnel's routes at http://app:8080 (dashboard) and http://ntfy:80
+  # (notifications): it reaches them by name over this compose network.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    profiles: ["tunnel"]
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+    depends_on:
+      - app
+      - ntfy

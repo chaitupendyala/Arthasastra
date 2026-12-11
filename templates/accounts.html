@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Accounts · Arthaśāstṛ{% endblock %}
+{% block header %}
+<a class="head-logo" href="/" aria-label="Arthaśāstṛ home"><svg><use href="#i-mark"/></svg></a>
+<div class="head-title"><h1>Accounts</h1></div>
+{% endblock %}
+{% block content %}
+<section class="card summary">
+  <div class="kpis">
+    <div class="kpi"><span class="label">Own</span><span class="big pos">{{ assets }}</span></div>
+    <div class="kpi"><span class="label">Owe</span><span class="big neg">{{ liabilities }}</span></div>
+    <div class="kpi"><span class="label">Net worth</span><span class="big{% if net_negative %} neg{% endif %}">{{ net }}</span></div>
+  </div>
+</section>
+
+{% for g in groups %}
+<section>
+  <h2 class="day-head"><span>{{ g.title }}</span><span class="muted">{{ g.total }}</span></h2>
+  <ul class="rows">
+    {% for a in g.rows %}
+    <li{% if a.hidden %} class="is-hidden"{% endif %}><a class="row-link" href="/accounts/{{ a.id }}">
+      <div class="grow"><div>{{ a.label }}{% if a.hidden %} <span class="badge">Hidden</span>{% endif %}{% if a.broken %} <span class="badge warn">Needs sign-in</span>{% endif %}</div>
+      <div class="muted small">{{ a.institution }} · {{ a.kind }}</div></div>
+      <span class="amt{% if a.liability %} neg{% endif %}">{{ a.balance }}</span></a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+
+<div class="stack">
+  <a class="button primary wide" href="/connections">Link or manage banks</a>
+  <details class="card" id="manual">
+    <summary>Add a manual account</summary>
+    <p class="muted small">For money Plaid cannot see: cash, a 401(k) at an unsupported provider, a car or home value, a personal loan.</p>
+    <form method="post" action="/accounts/manual" class="filter-grid">
+      <label class="full">Name<input name="name" required maxlength="60" placeholder="Cash wallet"></label>
+      <label>Type
+        <select name="account_type">
+          <option value="depository">Cash or bank</option>
+          <option value="investment">Investment</option>
+          <option value="property">Property (car, home)</option>
+          <option value="credit">Credit card (owed)</option>
+          <option value="loan">Loan (owed)</option>
+        </select></label>
+      <label>Balance $<input name="balance" inputmode="decimal" required placeholder="0.00"></label>
+      <div class="full"><button class="primary" type="submit">Add account</button></div>
+    </form>
+  </details>
+</div>
+{% endblock %}

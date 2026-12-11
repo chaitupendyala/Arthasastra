@@ -1,0 +1,10 @@
+/target
+.env
+/data
+/backups
+/ntfy-cache
+*.db
+*.db-wal
+*.db-shm
+.DS_Store
+/ntfy-lib

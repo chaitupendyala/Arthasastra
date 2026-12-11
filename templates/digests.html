@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Updates · Arthaśāstṛ{% endblock %}
+{% block header %}
+<a class="head-logo" href="/" aria-label="Arthaśāstṛ home"><svg><use href="#i-mark"/></svg></a>
+<div class="head-title"><h1>Updates</h1></div>
+{% endblock %}
+{% block content %}
+<p class="intro muted">Each sync that finds new transactions leaves an update here and sends a notification.</p>
+{% if digests.is_empty() %}
+<div class="card empty"><p class="muted">No updates yet. The next sync runs {{ next_sync }}.</p></div>
+{% else %}
+<ul class="rows">
+  {% for d in digests %}
+  <li><a class="row-link" href="/digests/{{ d.id }}">
+    <div class="grow"><div>{{ d.title }}</div><div class="muted small">{{ d.when }}{% if !d.pushed %} · not pushed{% endif %}</div></div>
+    <span class="amt">{{ d.spent }}</span></a></li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

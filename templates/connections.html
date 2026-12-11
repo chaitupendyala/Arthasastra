@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Banks · Arthaśāstṛ{% endblock %}
+{% block head %}{% if plaid_ready %}<script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>{% endif %}{% endblock %}
+{% block header %}
+<a class="head-back" href="/settings" aria-label="Back to Settings"><svg><use href="#i-back"/></svg></a>
+<div class="head-title"><h1>Banks</h1>{% if !runs.is_empty() %}<p>Next sync {{ next_sync }}</p>{% endif %}</div>
+{% endblock %}
+{% block content %}
+
+{% if !plaid_ready %}
+<div class="card">
+  <h2>Plaid is not set up</h2>
+  <p class="muted">Add <code>PLAID_CLIENT_ID</code> and <code>PLAID_SECRET</code> to the server's environment and restart. Until then you can still add manual accounts.</p>
+</div>
+{% else %}
+<div class="card">
+  {% if sandbox %}<p class="badge">Sandbox mode</p><p class="muted small">Test banks only. In Plaid Link pick any bank and sign in with <code>user_good</code> / <code>pass_good</code>.</p>{% endif %}
+  {% if !sandbox %}<p class="muted small">{{ slots_used }} of 10 free bank logins used. Removing a bank does not give its slot back.</p>{% endif %}
+  <div class="stack">
+    <button class="primary wide" type="button" data-link>Link a bank</button>
+    <form method="post" action="/sync"><button class="wide" type="submit">Sync now</button></form>
+  </div>
+  <p id="link-status" class="muted small" role="status"></p>
+</div>
+{% endif %}
+
+{% if !items.is_empty() %}
+<ul class="rows">
+  {% for i in items %}
+  <li class="item-row">
+    <div class="grow">
+      <div>{{ i.name }} <span class="badge {{ i.status_class }}">{{ i.status_label }}</span>{% if i.importing %} <span class="badge">Importing history</span>{% endif %}</div>
+      <div class="muted small">{{ i.accounts }} · synced {{ i.synced }}</div>
+      {% if let Some(d) = i.detail %}<div class="error small">{{ d }}</div>{% endif %}
+    </div>
+    <div class="item-actions">
+      {% if i.needs_fix && plaid_ready %}<button class="primary" type="button" data-relink="{{ i.id }}">Fix</button>{% endif %}
+      <form method="post" action="/connections/{{ i.id }}/remove" data-confirm="Remove {{ i.name }} and all its transactions? This does not free up a Plaid slot.">
+        <button class="danger" type="submit">Remove</button>
+      </form>
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+{% if !runs.is_empty() %}
+<h2 class="day-head"><span>Recent syncs</span><span class="muted">next {{ next_sync }}</span></h2>
+<ul class="rows">
+  {% for r in runs %}
+  <li><div class="grow"><div>{{ r.when }} <span class="muted small">· {{ r.trigger }}</span></div>
+    {% if let Some(e) = r.error %}<div class="error small">{{ e }}</div>{% endif %}</div>
+    <span class="badge {{ r.status_class }}">{{ r.summary }}</span></li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}
+{% block scripts %}<script src="/static/app.js"></script>{% endblock %}

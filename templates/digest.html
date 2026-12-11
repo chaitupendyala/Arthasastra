@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · Arthaśāstṛ{% endblock %}
+{% block header %}
+<a class="head-back" href="/digests" aria-label="Back to Updates"><svg><use href="#i-back"/></svg></a>
+<div class="head-title"><h1>Update</h1><p>{{ when }}</p></div>
+{% endblock %}
+{% block content %}
+<section class="card summary">
+  <h1>{{ title }}</h1>
+  <p class="muted small">{{ when }}</p>
+  <div class="kpis">
+    <div class="kpi"><span class="label">Spent</span><span class="big" id="digest-out">{{ spent }}</span></div>
+    <div class="kpi"><span class="label">Received</span><span class="big pos">{{ received }}</span></div>
+  </div>
+  {% if let Some(e) = push_error %}<p class="error small">Notification not delivered: {{ e }}</p>{% endif %}
+</section>
+
+{% for g in groups %}
+<section class="acct-group">
+  <h2 class="day-head"><span>{{ g.account }}</span><span class="muted">{{ g.count }} · {{ g.subtotal }}</span></h2>
+  <ul class="rows txns">
+    {% for t in g.rows %}
+    <li>{% if let Some(tid) = t.transaction_id %}<a class="row-link" href="/transactions/{{ tid }}">{% else %}<div class="row-link">{% endif %}
+      <div class="grow"><div class="name">{{ t.name }}{% if t.pending %} <span class="badge">Pending</span>{% endif %}</div><div class="muted small">{{ t.date }} · {{ t.category }}</div></div>
+      <span class="amt{% if t.is_in %} pos{% endif %}">{{ t.amount }}</span>
+    {% if t.transaction_id.is_some() %}</a>{% else %}</div>{% endif %}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endfor %}
+{% endblock %}

@@ -1,0 +1,8 @@
+target
+data
+backups
+ntfy-cache
+.env
+.git
+tests
+ntfy-lib

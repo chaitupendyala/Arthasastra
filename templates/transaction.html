@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}{{ name }} · Arthaśāstṛ{% endblock %}
+{% block header %}
+<a class="head-back" href="/transactions" aria-label="Back to Activity"><svg><use href="#i-back"/></svg></a>
+<div class="head-title"><h1>Transaction</h1></div>
+{% endblock %}
+{% block content %}
+<section class="card detail">
+  <div class="detail-amt{% if is_in %} pos{% endif %}">{{ amount }}</div>
+  <h1>{{ name }}</h1>
+  <dl>
+    <dt>Date</dt><dd>{{ date }}{% if pending %} · <span class="badge">Pending</span>{% endif %}</dd>
+    <dt>Account</dt><dd><a href="/accounts/{{ account_id }}">{{ account }}</a></dd>
+    {% if let Some(m) = merchant %}<dt>Merchant</dt><dd>{{ m }}</dd>{% endif %}
+    {% if let Some(p) = plaid_category %}<dt>Plaid category</dt><dd class="muted">{{ p }}</dd>{% endif %}
+  </dl>
+</section>
+
+<form class="card" method="post" action="/transactions/{{ id }}">
+  <label>Category
+    <select name="category_id">
+      {% for c in categories %}<option value="{{ c.0 }}"{% if c.0 == category_id %} selected{% endif %}>{{ c.1 }}</option>{% endfor %}
+    </select>
+  </label>
+  <label class="check"><input type="checkbox" name="make_rule" value="1"> Always use this category for <strong>{{ merchant_key }}</strong></label>
+  <label>Note<input type="text" name="note" value="{{ note }}" maxlength="200"></label>
+  <label class="check"><input type="checkbox" name="hidden" value="1"{% if hidden %} checked{% endif %}> Hide from totals</label>
+  <button class="primary wide" type="submit">Save</button>
+</form>
+{% endblock %}

@@ -1,0 +1,87 @@
+{% extends "base.html" %}
+{% block header %}
+<a class="head-logo" href="/" aria-label="Arthaśāstṛ home"><svg><use href="#i-mark"/></svg></a>
+<div class="head-title"><h1>Home</h1><p>Synced {{ last_sync }}</p></div>
+{% endblock %}
+{% block content %}
+<nav class="tabs month-nav" aria-label="Month">
+  <a href="/?month={{ prev_month }}" aria-label="Previous month" class="flip"><span class="tab-text"><svg><use href="#i-chev"/></svg>Earlier</span></a>
+  <span aria-current="page"><span class="tab-text">{{ month_label }}</span></span>
+  {% if let Some(n) = next_month %}<a href="/?month={{ n }}" aria-label="Next month"><span class="tab-text">Later<svg><use href="#i-chev"/></svg></span></a>{% else %}<span class="disabled"><span class="tab-text">Later<svg><use href="#i-chev"/></svg></span></span>{% endif %}
+</nav>
+
+{% if !has_accounts %}
+<div class="card empty">
+  <h2>No accounts yet</h2>
+  <p class="muted">Link a bank to start tracking. Transactions sync six times a day after that.</p>
+  <a class="button primary" href="/connections">Link a bank</a>
+</div>
+{% endif %}
+
+<section class="card summary">
+  <div class="kpis">
+    <div class="kpi"><span class="label">Spent</span><span class="big" id="spent">{{ spent }}</span></div>
+    <div class="kpi"><span class="label">Income</span><span class="big pos" id="income">{{ income }}</span></div>
+    <div class="kpi"><span class="label">Left over</span><span class="big{% if left_negative %} neg{% endif %}" id="left">{{ left }}</span></div>
+  </div>
+  <div class="io">
+    <div class="io-row"><span>In</span><div class="bar"><span style="width: {{ income_pct }}%" class="fill-in"></span></div></div>
+    <div class="io-row"><span>Out</span><div class="bar"><span style="width: {{ spent_pct }}%" class="fill-out"></span></div></div>
+  </div>
+  {% if let Some(note) = prev_note %}<p class="muted small">{{ note }}</p>{% endif %}
+</section>
+
+<section class="card">
+  <h2>Where it went</h2>
+  {% if categories.is_empty() %}
+    <p class="muted">No spending recorded for {{ month_label }}.</p>
+  {% else %}
+  <ul class="cats">
+    {% for c in categories %}
+    <li>
+      <a href="/transactions?category={{ c.id }}&amp;from={{ month_from }}&amp;to={{ month_to }}">
+        <div class="cat-line"><span class="dot" style="background: {{ c.color }}"></span><span class="grow">{{ c.name }}</span><span class="share">{{ c.share }}</span><span class="amt">{{ c.amount }}</span></div>
+        <div class="bar thin"><span style="width: {{ c.pct }}%; background: {{ c.color }}"></span></div>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>Salary</h2>{% if let Some(n) = next_pay %}<span class="pill">{{ n }}</span>{% endif %}</div>
+  {% if paychecks.is_empty() %}
+    <p class="muted">No paychecks found yet. Deposits Plaid labels as wages show up here; you can also set a deposit's category to Paycheck.</p>
+  {% else %}
+  <ul class="rows">
+    {% for p in paychecks %}
+    <li><div class="grow"><div>{{ p.name }}</div><div class="muted small">{{ p.date }} · {{ p.account }}</div></div><span class="amt pos">+{{ p.amount }}</span></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>Recurring</h2>{% if !recurring.is_empty() %}<span class="pill">{{ recurring_total }} / month</span>{% endif %}</div>
+  {% if recurring.is_empty() %}
+    <p class="muted">Subscriptions and bills appear here once they have charged a few times.</p>
+  {% else %}
+  <ul class="rows">
+    {% for r in recurring %}
+    <li><div class="grow"><div>{{ r.name }}</div><div class="muted small">{{ r.frequency }} · next {{ r.next }}{% if r.due_soon %} <span class="soon">({{ r.until }})</span>{% endif %}</div></div><span class="amt">{{ r.amount }}</span></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</section>
+
+<section class="card">
+  <div class="card-head"><h2>Accounts</h2><a class="pill" href="/accounts">Show all</a></div>
+  <ul class="rows">
+    {% for a in accounts %}
+    <li><a class="row-link" href="/accounts/{{ a.id }}"><div class="grow"><div>{{ a.label }}</div><div class="muted small">{{ a.institution }}</div></div><span class="amt{% if a.liability %} neg{% endif %}">{{ a.balance }}</span></a></li>
+    {% endfor %}
+  </ul>
+  <p class="muted small">Last synced {{ last_sync }}</p>
+</section>
+{% endblock %}

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Arthaśāstṛ">
+<link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
+<link rel="icon" href="/static/icon.svg">
+<link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/app.css">
+<title>{% if setup %}Set up{% else %}Sign in{% endif %} · Arthaśāstṛ</title>
+</head>
+<body class="auth">
+<main class="narrow">
+  <div class="auth-box">
+    <div class="auth-mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 20v-6M9.67 20V9M14.33 20v-4M19 20V5"/></svg></div>
+    <h1 class="brand-big">{% if setup %}Set up Arthaśāstṛ{% else %}Sign in to Arthaśāstṛ{% endif %}</h1>
+    {% if setup %}
+      <p class="muted">Choose the password for this tracker. It is the only account, so keep it somewhere safe.</p>
+    {% endif %}
+    {% if let Some(e) = error %}<p class="error" role="alert">{{ e }}</p>{% endif %}
+    <form method="post" action="{% if setup %}/setup{% else %}/login{% endif %}">
+      <input type="hidden" name="next" value="{{ next }}">
+      <label>Password
+        <input type="password" name="password" required minlength="{{ min_len }}" autocomplete="{% if setup %}new-password{% else %}current-password{% endif %}" autofocus>
+      </label>
+      {% if setup %}
+      <label>Confirm password
+        <input type="password" name="confirm" required minlength="{{ min_len }}" autocomplete="new-password">
+      </label>
+      {% endif %}
+      <button class="primary wide" type="submit">{% if setup %}Save and continue{% else %}Sign in{% endif %}</button>
+    </form>
+  </div>
+</main>
+</body>
+</html>

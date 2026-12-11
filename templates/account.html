@@ -1,0 +1,46 @@
+{% extends "base.html" %}
+{% block title %}{{ label }} · Arthaśāstṛ{% endblock %}
+{% block header %}
+<a class="head-back" href="/accounts" aria-label="Back to Accounts"><svg><use href="#i-back"/></svg></a>
+<div class="head-title"><h1>{{ label }}</h1><p>{{ institution }}</p></div>
+{% endblock %}
+{% block content %}
+<section class="card detail">
+  <div class="detail-amt{% if liability %} neg{% endif %}">{{ balance }}</div>
+  <h1>{{ label }}</h1>
+  <p class="muted">{{ institution }} · {{ kind }}{% if liability %} · amount owed{% endif %}</p>
+  {% if let Some(u) = updated %}<p class="muted small">Balance as of {{ u }}</p>{% endif %}
+  <div class="kpis">
+    <div class="kpi"><span class="label">In this month</span><span class="big pos">{{ month_in }}</span></div>
+    <div class="kpi"><span class="label">Out this month</span><span class="big">{{ month_out }}</span></div>
+  </div>
+</section>
+
+{% if !recent.is_empty() %}
+<section>
+  <h2 class="day-head"><span>Recent</span><a class="small" href="/transactions?account={{ id }}">Show all</a></h2>
+  <ul class="rows txns">
+    {% for t in recent %}
+    <li><a class="row-link" href="/transactions/{{ t.id }}"><span class="avatar" style="background: {{ t.color }}">{{ t.name.chars().next().unwrap_or('•') }}</span>
+      <div class="grow"><div class="name">{{ t.name }}{% if t.pending %} <span class="badge">Pending</span>{% endif %}</div><div class="muted small">{{ t.date }} · {{ t.category }}</div></div>
+      <span class="amt{% if t.is_in %} pos{% endif %}">{{ t.amount }}</span></a></li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+<form class="card" method="post" action="/accounts/{{ id }}">
+  <h2>Settings</h2>
+  {% if is_manual %}
+  <label>Name<input name="name" value="{{ name }}" required maxlength="60"></label>
+  <label>Balance ${% if liability %} (owed){% endif %}<input name="balance" inputmode="decimal" value="{{ balance_input }}" required></label>
+  {% endif %}
+  <label class="check"><input type="checkbox" name="hidden" value="1"{% if hidden %} checked{% endif %}> Hide this account (leaves net worth and totals)</label>
+  <button class="primary wide" type="submit">Save</button>
+</form>
+{% if is_manual %}
+<form method="post" action="/accounts/{{ id }}/delete" class="stack">
+  <button class="danger wide" type="submit">Delete this manual account</button>
+</form>
+{% endif %}
+{% endblock %}

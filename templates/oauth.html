@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Finishing link · Arthaśāstṛ{% endblock %}
+{% block head %}<script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>{% endblock %}
+{% block header %}
+<a class="head-back" href="/connections" aria-label="Back to Banks"><svg><use href="#i-back"/></svg></a>
+<div class="head-title"><h1>Linking a bank</h1></div>
+{% endblock %}
+{% block content %}
+<div class="card">
+  <h1>Finishing your bank link…</h1>
+  <p id="link-status" class="muted" role="status">Returning from your bank.</p>
+  <p><a href="/connections">Back to Banks</a></p>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/app.js"></script><script>window.addEventListener('load', function () { ArthaLink.resumeOAuth(); });</script>{% endblock %}
