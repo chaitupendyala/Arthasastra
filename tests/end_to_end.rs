@@ -273,9 +273,9 @@ async fn auth_and_cross_site_protection() {
     // sign out, wrong password, then right password with a safe redirect
     h.post_form("/logout", &[]).await;
     assert_eq!(h.get("/").await.status(), 303);
-    let r = h.post_form("/login", &[("password", "wrong password!"), ("next", "/")]).await;
+    let r = h.post_form("/login", &[("username", "admin"), ("password", "wrong password!"), ("next", "/")]).await;
     assert_eq!(r.status(), 401);
-    let r = h.post_form("/login", &[("password", "a long passphrase"), ("next", "//evil.example")]).await;
+    let r = h.post_form("/login", &[("username", "Admin"), ("password", "a long passphrase"), ("next", "//evil.example")]).await;
     assert_eq!(r.status(), 303);
     assert_eq!(r.headers()["location"], "/");
     assert_eq!(h.get("/").await.status(), 200);

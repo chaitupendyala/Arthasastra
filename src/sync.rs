@@ -421,7 +421,7 @@ pub async fn run_for(state: &AppState, trigger: &str, only_item: Option<i64>) ->
                     let push = Push {
                         title: format!("{} needs you to sign in again", item.institution_name),
                         message: "Syncing is paused for this bank until you re-authenticate. Tap to fix.".into(),
-                        click: Some(format!("{}/connections", state.cfg.public_url)),
+                        click: Some(format!("{}/connections", state.cfg.notify_link_base)),
                         priority: 4,
                         tags: vec!["warning"],
                     };
@@ -499,7 +499,7 @@ async fn alert_if_failing_repeatedly(state: &AppState, report: &RunReport) {
         let push = Push {
             title: format!("Sync has failed {n} times in a row"),
             message: report.errors.first().cloned().unwrap_or_else(|| "See the Connections page.".into()),
-            click: Some(format!("{}/connections", state.cfg.public_url)),
+            click: Some(format!("{}/connections", state.cfg.notify_link_base)),
             priority: 4,
             tags: vec!["rotating_light"],
         };
@@ -612,7 +612,7 @@ pub fn create_digest(conn: &mut Connection, run_id: Option<i64>, txn_ids: &[i64]
 async fn create_and_send_digest(state: &AppState, run_id: i64, ids: Vec<i64>) -> Result<i64> {
     let now = crate::db::now_rfc3339();
     let (digest_id, summary) = state.db.call(move |c| create_digest(c, Some(run_id), &ids, &now)).await.context("creating digest")?;
-    let push = summary.push(format!("{}/digests/{digest_id}", state.cfg.public_url));
+    let push = summary.push(format!("{}/digests/{digest_id}", state.cfg.notify_link_base));
     let result = state.notifier.send(&push).await;
     let (pushed, err) = match result {
         Ok(true) => (1, None),

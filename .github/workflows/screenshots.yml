@@ -1,0 +1,56 @@
+# Takes the README's Android screenshots on an emulator against the demo
+# server (fake data), then commits them. Runs when a commit message contains
+# [screenshots], or by hand from the Actions tab.
+name: Android screenshots
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  screenshots:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[screenshots]')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build the demo server
+        run: cargo test --test demo_server --no-run
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the app
+        working-directory: android
+        run: ./gradlew --no-daemon assembleDebug
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Take screenshots
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: bash scripts/android-screenshots.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-screenshots
+          path: docs/screenshots/android-*.png
+      - name: Commit them
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/screenshots/android-*.png
+          if git diff --cached --quiet; then echo "No changes."; exit 0; fi
+          git commit -m "Update Android screenshots"
+          git push origin "HEAD:${GITHUB_REF_NAME}"

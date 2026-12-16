@@ -40,6 +40,13 @@
   {% endif %}
 </section>
 
+<form class="card" method="post" action="/settings/username">
+  <h2>Username</h2>
+  <label>Username<input type="text" name="username" value="{{ username }}" required maxlength="40" autocapitalize="none" autocorrect="off" spellcheck="false" autocomplete="username"></label>
+  <label>Current password<input type="password" name="current" required autocomplete="current-password"></label>
+  <button class="wide" type="submit">Change username</button>
+</form>
+
 <form class="card" method="post" action="/settings/password">
   <h2>Change password</h2>
   <label>Current password<input type="password" name="current" required autocomplete="current-password"></label>

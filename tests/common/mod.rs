@@ -189,7 +189,7 @@ impl Harness {
     }
 
     pub async fn sign_up(&self) {
-        let r = self.post_form("/setup", &[("password", "a long passphrase"), ("confirm", "a long passphrase"), ("next", "/")]).await;
+        let r = self.post_form("/setup", &[("username", "admin"), ("password", "a long passphrase"), ("confirm", "a long passphrase"), ("next", "/")]).await;
         assert_eq!(r.status(), 303);
     }
 

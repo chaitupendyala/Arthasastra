@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Arthaśāstṛ</string>
+    <string name="widget_snapshot">Net worth and this month</string>
+    <string name="widget_recent">Recent transactions</string>
+    <string name="widget_snapshot_desc">Net worth, spent, income and what\'s left this month</string>
+    <string name="widget_recent_desc">Your latest five transactions</string>
+</resources>

@@ -39,6 +39,9 @@ pub struct Config {
     /// Origin the phone uses to reach the app (notification links, Plaid
     /// OAuth redirect). No trailing slash.
     pub public_url: String,
+    /// Base of the links in push notifications: `public_url` (open the
+    /// website) or `arthasastra://open` (open the Android app).
+    pub notify_link_base: String,
     pub timezone: Tz,
     /// Local hours (0-23) at which a scheduled sync runs.
     pub sync_hours: Vec<u32>,
@@ -69,6 +72,12 @@ impl Config {
         if !(public_url.starts_with("http://") || public_url.starts_with("https://")) {
             bail!("ARTHA_PUBLIC_URL must start with http:// or https://");
         }
+
+        let notify_link_base = match get("ARTHA_NOTIFY_OPENS").as_deref().unwrap_or("web") {
+            "web" => public_url.clone(),
+            "app" => "arthasastra://open".to_string(),
+            other => bail!("ARTHA_NOTIFY_OPENS must be web or app, got '{other}'"),
+        };
 
         let tz_name = get("ARTHA_TIMEZONE").unwrap_or_else(|| "America/Chicago".into());
         let timezone: Tz = tz_name.parse().map_err(|_| anyhow::anyhow!("ARTHA_TIMEZONE '{tz_name}' is not a known IANA zone"))?;
@@ -114,6 +123,7 @@ impl Config {
             db_path: get("ARTHA_DB_PATH").unwrap_or_else(|| "data/arthasastr.db".into()).into(),
             db_key,
             public_url,
+            notify_link_base,
             timezone,
             sync_hours,
             plaid,
@@ -173,6 +183,10 @@ mod tests {
         assert!(c.plaid.is_none());
         assert!(c.ntfy.is_none());
         assert!(!c.secure_cookies());
+        assert_eq!(c.notify_link_base, "http://localhost:8080");
+        let app = cfg(&[("ARTHA_DB_KEY", "0123456789abcdef"), ("ARTHA_NOTIFY_OPENS", "app")]).unwrap();
+        assert_eq!(app.notify_link_base, "arthasastra://open");
+        assert!(cfg(&[("ARTHA_DB_KEY", "0123456789abcdef"), ("ARTHA_NOTIFY_OPENS", "both")]).is_err());
     }
 
     #[test]

@@ -3,13 +3,14 @@
 mod api;
 pub mod fmt;
 mod pages;
+mod v1;
 
 use askama::Template;
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Redirect, Response};
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::Router;
 
 use crate::{money, AppState};
@@ -45,12 +46,31 @@ pub fn router(state: AppState) -> Router {
         .route("/sync", post(pages::sync_now))
         .route("/settings", get(pages::settings))
         .route("/settings/password", post(pages::change_password))
+        .route("/settings/username", post(pages::change_username))
         .route("/settings/test-push", post(pages::test_push))
         .route("/rules/{id}/delete", post(pages::rule_delete))
         .route("/oauth-return", get(pages::oauth_return))
         .route("/api/link-token", post(api::link_token))
         .route("/api/exchange", post(api::exchange))
         .route("/api/relinked", post(api::relinked))
+        // JSON API for the Android app (bearer-token sign-in)
+        .route("/api/v1/status", get(v1::status))
+        .route("/api/v1/setup", post(v1::setup))
+        .route("/api/v1/login", post(v1::login))
+        .route("/api/v1/me", get(v1::me))
+        .route("/api/v1/logout", post(v1::logout))
+        .route("/api/v1/summary", get(v1::summary))
+        .route("/api/v1/widget", get(v1::widget))
+        .route("/api/v1/categories", get(v1::categories))
+        .route("/api/v1/transactions", get(v1::transactions))
+        .route("/api/v1/transactions/{id}", get(v1::transaction).post(v1::transaction_save))
+        .route("/api/v1/accounts", get(v1::accounts).post(v1::account_create))
+        .route("/api/v1/accounts/{id}", get(v1::account).post(v1::account_save).delete(v1::account_delete))
+        .route("/api/v1/digests", get(v1::digests))
+        .route("/api/v1/digests/{id}", get(v1::digest))
+        .route("/api/v1/rules", get(v1::rules))
+        .route("/api/v1/rules/{id}", delete(v1::rule_delete))
+        .route("/api/v1/sync", post(v1::sync_now))
         .layer(middleware::from_fn_with_state(state.clone(), same_origin_writes))
         .layer(middleware::from_fn(security_headers))
         .with_state(state)
