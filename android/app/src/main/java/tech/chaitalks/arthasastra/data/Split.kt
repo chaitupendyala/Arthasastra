@@ -22,17 +22,18 @@ object LineKind {
     }
 }
 
-/** `"me"` is you; anyone else's id is their Splitwise id as text. */
-data class SplitPerson(val id: String, val name: String, val splitwiseId: Long?) {
+/** `"me"` is you; anyone else gets an id that's only unique on this sheet. */
+data class SplitPerson(val id: String, val name: String) {
     val isMe get() = id == ME
 
-    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name).apply {
-        if (splitwiseId != null) put("splitwise_id", splitwiseId)
-    }
+    fun toJson(): JSONObject = JSONObject().put("id", id).put("name", name)
 
     companion object {
         const val ME = "me"
-        fun from(o: JSONObject) = SplitPerson(o.getString("id"), o.optString("name"), o.long("splitwise_id"))
+        fun from(o: JSONObject) = SplitPerson(o.getString("id"), o.optString("name"))
+
+        /** Someone added by name. */
+        fun named(name: String) = SplitPerson("p" + java.lang.Long.toString(System.nanoTime(), 36), name.trim().replace(Regex("\\s+"), " "))
     }
 }
 
@@ -112,15 +113,31 @@ data class Computed(
     }
 }
 
-data class Friend(val id: Long, val name: String, val email: String?) {
-    fun asPerson() = SplitPerson(id.toString(), name, id)
-
+/** Someone you've split with before (suggested as you type, most used first). */
+data class KnownPerson(val id: Long, val name: String, val uses: Int) {
     companion object {
-        fun from(o: JSONObject) = Friend(o.getLong("id"), o.getString("name"), o.str("email"))
+        fun from(o: JSONObject) = KnownPerson(o.getLong("id"), o.getString("name"), o.optInt("uses"))
     }
 }
 
-data class SavedSplit(val myShare: Long, val total: Long, val onSplitwise: Boolean, val unsavedChanges: Boolean)
+/** One person's amount in a saved split, to copy into Splitwise. */
+data class Owed(val id: String, val name: String, val cents: Long, val amount: String, val me: Boolean, val done: Boolean) {
+    companion object {
+        fun from(o: JSONObject) = Owed(
+            o.getString("id"), o.getString("name"), o.getLong("cents"), o.getString("amount"),
+            o.optBoolean("me"), o.optBoolean("done"),
+        )
+    }
+}
+
+/** Everyone's amount (you first) and the same as text to paste anywhere. */
+data class Breakdown(val people: List<Owed>, val shareText: String) {
+    companion object {
+        fun from(o: JSONObject) = Breakdown(o.getJSONArray("people").objects().map(Owed::from), o.getString("share_text"))
+    }
+}
+
+data class SavedSplit(val myShare: Long, val total: Long, val unsavedChanges: Boolean, val breakdown: Breakdown?)
 
 /** Everything the split screen shows (`GET /api/v1/transactions/{id}/split`). */
 data class SplitData(
@@ -129,9 +146,6 @@ data class SplitData(
     val date: String,
     val amount: Long,
     val pending: Boolean,
-    val splitwiseConfigured: Boolean,
-    val splitwiseError: String?,
-    val friends: List<Friend>,
     /** `local` (read on the Pi) or `claude`. */
     val parser: String,
     val sheet: Sheet,
@@ -143,9 +157,8 @@ data class SplitData(
     companion object {
         fun from(o: JSONObject): SplitData {
             val t = o.getJSONObject("transaction")
-            val sw = o.getJSONObject("splitwise")
             val saved = o.optJSONObject("saved")?.let {
-                SavedSplit(it.optLong("my_share_cents"), it.optLong("total_cents"), !it.isNull("splitwise_expense_id"), it.optBoolean("unsaved_changes"))
+                SavedSplit(it.optLong("my_share_cents"), it.optLong("total_cents"), it.optBoolean("unsaved_changes"), it.optJSONObject("breakdown")?.let(Breakdown::from))
             }
             return SplitData(
                 txnId = t.getLong("id"),
@@ -153,9 +166,6 @@ data class SplitData(
                 date = t.getString("date"),
                 amount = t.getLong("amount_cents"),
                 pending = t.getBoolean("pending"),
-                splitwiseConfigured = sw.getBoolean("configured"),
-                splitwiseError = sw.str("error"),
-                friends = sw.getJSONArray("friends").objects().map(Friend::from),
                 parser = o.getString("parser"),
                 sheet = Sheet.from(o.getJSONObject("sheet")),
                 computed = Computed.from(o.getJSONObject("computed")),
@@ -168,10 +178,10 @@ data class SplitData(
 }
 
 /** A split on the transaction screen (null on the transaction when there is none). */
-data class TxnSplit(val myShare: Long?, val total: Long?, val onSplitwise: Boolean) {
+data class TxnSplit(val myShare: Long?, val total: Long?, val breakdown: Breakdown?) {
     val saved get() = myShare != null
 
     companion object {
-        fun from(o: JSONObject?) = o?.let { TxnSplit(it.long("my_share_cents"), it.long("total_cents"), it.optBoolean("on_splitwise")) }
+        fun from(o: JSONObject?) = o?.let { TxnSplit(it.long("my_share_cents"), it.long("total_cents"), it.optJSONObject("breakdown")?.let(Breakdown::from)) }
     }
 }

@@ -425,6 +425,7 @@ pub async fn transactions(_: AuthUser, State(state): State<AppState>, Query(f): 
 }
 
 pub async fn transaction(_: AuthUser, State(state): State<AppState>, Path(id): Path<i64>) -> ApiResult {
+    let today = state.today();
     let row = state
         .db
         .call(move |c| {
@@ -432,7 +433,7 @@ pub async fn transaction(_: AuthUser, State(state): State<AppState>, Path(id): P
                 "SELECT t.id, t.date, t.authorized_date, t.name, t.merchant_name, t.amount_cents, t.pending, t.account_id, a.name, a.mask,
                         t.plaid_category_detailed, t.category_id, c.name, c.color, c.kind, t.category_source, t.note, t.hidden,
                         EXISTS (SELECT 1 FROM rules r WHERE r.merchant_key = t.merchant_key),
-                        sp.transaction_id IS NOT NULL, sp.my_share_cents, sp.total_cents, sp.splitwise_expense_id IS NOT NULL
+                        sp.transaction_id IS NOT NULL, sp.my_share_cents, sp.total_cents, sp.breakdown
                  FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN categories c ON c.id = t.category_id
                  LEFT JOIN splits sp ON sp.transaction_id = t.id WHERE t.id = ?1",
                 [id],
@@ -462,10 +463,16 @@ pub async fn transaction(_: AuthUser, State(state): State<AppState>, Path(id): P
                         "has_rule": r.get::<_, bool>(18)?,
                         // A bill split with friends: only `my_share_cents` counts (null while it's a draft).
                         "split": if r.get::<_, bool>(19)? {
+                            let total = r.get::<_, Option<i64>>(21)?;
+                            let owed: Vec<crate::split::Owed> =
+                                r.get::<_, Option<String>>(22)?.and_then(|b| serde_json::from_str(&b).ok()).unwrap_or_default();
+                            let date: String = r.get(1)?;
+                            let title = r.get::<_, Option<String>>(4)?.unwrap_or_else(|| r.get::<_, String>(3).unwrap_or_default());
                             json!({
                                 "my_share_cents": r.get::<_, Option<i64>>(20)?,
-                                "total_cents": r.get::<_, Option<i64>>(21)?,
-                                "on_splitwise": r.get::<_, bool>(22)?,
+                                "total_cents": total,
+                                // Who owes what (saved splits only), with text to copy into Splitwise.
+                                "breakdown": total.map(|t| super::split_api::breakdown_json(&title, &super::fmt::day_label(&date, today), t, &owed)),
                             })
                         } else {
                             Value::Null

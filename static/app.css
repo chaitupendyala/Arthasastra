@@ -482,3 +482,18 @@ details.card[open] > summary { color: var(--text); font-weight: 800; font-size: 
 .split-grid tfoot th, .split-grid tfoot td { border-bottom: 0; padding-top: 10px; padding-bottom: 10px; font-size: 15px; }
 .split-grid tfoot .col-item { text-align: left; font-weight: 800; }
 .split-grid tfoot .me strong { color: var(--accent); }
+.owed-title { font-size: 17px; line-height: 20px; font-weight: 800; margin-top: 16px; }
+.owed > li { gap: 12px; padding: 8px 16px; }
+.owed > li.done .owed-name, .owed > li.done .amt { color: var(--muted); text-decoration: line-through; }
+.owed .tick-space { width: 20px; flex: none; }
+.owed-name { font-weight: 700; }
+.owed-actions { margin-top: 12px; flex-wrap: wrap; }
+.person-add { margin-top: 12px; }
+.person-add label { margin-bottom: 0; }
+.suggest { list-style: none; margin: 0 -16px; padding: 0; }
+.suggest > li { display: flex; align-items: center; border-bottom: 1px solid var(--line); }
+.suggest > li:last-child { border-bottom: 0; }
+.suggest-pick { flex: 1; display: flex; gap: 12px; justify-content: flex-start; min-height: 52px; padding: 6px 16px; border: 0; border-radius: 0; font-weight: 700; text-align: left; }
+.suggest-pick .avatar { width: 32px; height: 32px; font-size: 15px; background: var(--accent); }
+.suggest-pick .avatar.add { background: var(--muted); }
+.suggest > li .chip-x { margin-right: 12px; }

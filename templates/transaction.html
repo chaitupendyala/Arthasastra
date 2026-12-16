@@ -21,9 +21,24 @@
   {% if let Some(s) = split %}
     {% if s.saved %}
     <div class="card-head"><h2>Split</h2><a class="pill" href="/transactions/{{ id }}/split">Edit</a></div>
-    <p><strong>Your share {{ s.my_share }}</strong> <span class="muted">of {{ s.total }}{% if s.on_splitwise %} · on Splitwise{% endif %}</span></p>
-    <p class="muted small">Only your share counts toward spending and budgets.</p>
+    <p><strong>Your share {{ s.my_share }}</strong> <span class="muted">of {{ s.total }}. Only your share counts toward spending and budgets.</span></p>
     {% if let Some(m) = s.mismatch %}<p class="warn-text small">{{ m }}</p>{% endif %}
+    <h3 class="owed-title">For Splitwise</h3>
+    <p class="muted small">Add an expense of {{ s.total }} split by exact amounts, and copy each amount in. Tick people off as you go.</p>
+    <ul class="rows owed" data-txn="{{ id }}">
+      {% for o in s.owed %}
+      <li class="{% if o.done %}done{% endif %}">
+        {% if o.me %}<span class="tick-space"></span>{% else %}<input type="checkbox" class="owed-done" data-person="{{ o.id }}" aria-label="Entered in Splitwise"{% if o.done %} checked{% endif %}>{% endif %}
+        <span class="grow"><span class="owed-name">{{ o.name }}</span></span>
+        <span class="amt">{{ o.amount }}</span>
+        <button type="button" class="mini" data-copy="{{ o.plain }}"{% if !o.me %} data-person="{{ o.id }}"{% endif %}>Copy</button>
+      </li>
+      {% endfor %}
+    </ul>
+    <div class="actions owed-actions">
+      <button type="button" data-copy="{{ s.share_text }}">Copy all</button>
+      <a class="button" href="https://secure.splitwise.com/#/all" target="_blank" rel="noopener">Open Splitwise</a>
+    </div>
     {% else %}
     <div class="card-head"><h2>Split</h2></div>
     <p class="muted">You started splitting this bill{% if s.has_receipt %} and uploaded it{% endif %}. It isn't saved yet, so the full charge still counts.</p>
@@ -31,7 +46,7 @@
     {% endif %}
   {% else %}
   <div class="card-head"><h2>Paid for others?</h2></div>
-  <p class="muted">Upload the bill, say who had what, and only your share counts toward your budget. Everyone else's goes to Splitwise.</p>
+  <p class="muted">Upload the bill, say who had what, and only your share counts toward your budget. You get each person's amount to copy into Splitwise.</p>
   <div class="stack"><a class="button primary wide" href="/transactions/{{ id }}/split">Upload bill and split</a></div>
   {% endif %}
 </section>
@@ -49,3 +64,4 @@
   <button class="primary wide" type="submit">Save</button>
 </form>
 {% endblock %}
+{% block scripts %}<script src="/static/app.js"></script>{% endblock %}
