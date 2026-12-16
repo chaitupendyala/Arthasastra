@@ -1,6 +1,9 @@
 package tech.chaitalks.arthasastra.ui
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,6 +39,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import tech.chaitalks.arthasastra.data.Category
 import tech.chaitalks.arthasastra.data.Dates
+import tech.chaitalks.arthasastra.data.Money
 import tech.chaitalks.arthasastra.data.TxnDetail
 
 @Composable
@@ -76,6 +80,11 @@ private fun TransactionEditor(t: TxnDetail, categories: List<Category>, onSaved:
         )
         t.merchant?.takeIf { it != t.name }?.let { Text("Merchant: $it", color = c.muted, fontSize = 14.sp) }
         t.plaidCategory?.let { Text("Bank's category: $it", color = c.muted, fontSize = 14.sp) }
+
+        if (t.amount > 0) {
+            Spacer(Modifier.height(16.dp))
+            SplitCard(t) { nav.open(Screen.Split(t.id)) }
+        }
 
         Spacer(Modifier.height(24.dp))
         Text("Category", color = c.muted, fontSize = 13.sp)
@@ -160,5 +169,51 @@ private fun TransactionEditor(t: TxnDetail, categories: List<Category>, onSaved:
                 }
             },
         )
+    }
+}
+
+/** Paid for everyone? Split the bill so only your share counts. */
+@Composable
+private fun SplitCard(t: TxnDetail, onOpen: () -> Unit) {
+    val c = LocalArtha.current
+    val shape = RoundedCornerShape(12.dp)
+    val s = t.split
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .border(1.dp, c.fieldLine, shape)
+            .clickable(onClick = onOpen)
+            .padding(14.dp),
+    ) {
+        when {
+            s != null && s.saved -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Your share ${Money.fmt(s.myShare ?: 0L)}", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.weight(1f))
+                    Text("Edit", color = c.accent)
+                }
+                Text(
+                    "of ${Money.fmt(s.total ?: 0L)}" + (if (s.onSplitwise) " · on Splitwise" else "") + ". Only your share counts toward budgets.",
+                    color = c.muted, fontSize = 14.sp,
+                )
+                if (s.total != null && s.total != t.amount) {
+                    Text(
+                        "Your card was charged ${Money.fmt(t.amount)} but the split covers ${Money.fmt(s.total)}. Update the split to match.",
+                        color = c.warn, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+            }
+            s != null -> {
+                Text("Split not saved yet", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.text)
+                Text("The full charge still counts. Tap to carry on.", color = c.muted, fontSize = 14.sp)
+            }
+            else -> {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Paid for others?", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.weight(1f))
+                    Text("Split bill", color = c.accent, fontWeight = FontWeight.Bold)
+                }
+                Text("Upload the bill and pick who had what. Only your share counts; the rest goes to Splitwise.", color = c.muted, fontSize = 14.sp)
+            }
+        }
     }
 }

@@ -8,6 +8,7 @@ anyhow = "1.0.104"
 argon2 = "0.6.0"
 askama = "0.16.1"
 axum = { version = "0.8.9", features = ["macros"] }
+base64 = "0.23.1"
 chrono = { version = "0.4.45", features = ["serde"] }
 chrono-tz = "0.10.4"
 hex = "0.4.3"

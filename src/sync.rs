@@ -235,6 +235,8 @@ pub fn apply(conn: &mut Connection, item_id: i64, f: &Fetched, history_ready: bo
         match predecessor {
             Some((old_id, ..)) => {
                 tx.execute("UPDATE digest_items SET transaction_id = ?1 WHERE transaction_id = ?2", params![new_id, old_id])?;
+                // A bill split while the charge was pending stays split.
+                tx.execute("UPDATE splits SET transaction_id = ?1 WHERE transaction_id = ?2", params![new_id, old_id])?;
                 tx.execute("DELETE FROM transactions WHERE id = ?1", [old_id])?;
             }
             None => {

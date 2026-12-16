@@ -46,6 +46,7 @@ dependencies = [
  "argon2",
  "askama",
  "axum",
+ "base64",
  "chrono",
  "chrono-tz",
  "hex",

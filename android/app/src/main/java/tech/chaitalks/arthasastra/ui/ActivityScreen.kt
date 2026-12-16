@@ -175,6 +175,7 @@ fun TxnRow(t: Txn, onClick: () -> Unit) {
         TwoLines(t.name, sub, dim = t.hidden)
         Column(horizontalAlignment = Alignment.End) {
             Amount(t.amount)
+            t.myShare?.let { Text("Your share ${Money.fmt(it)}", fontSize = 12.sp, color = LocalArtha.current.muted) }
             if (t.pending) Tag("Pending")
             if (t.hidden) Tag("Hidden")
         }

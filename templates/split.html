@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Split bill · Arthaśāstṛ{% endblock %}
+{% block header %}
+<a class="head-back" href="/transactions/{{ id }}" aria-label="Back to the transaction"><svg><use href="#i-back"/></svg></a>
+<div class="head-title"><h1>Split bill</h1><p id="split-sub">Loading…</p></div>
+{% endblock %}
+{% block content %}
+<div id="split" data-id="{{ id }}">
+  <noscript><div class="card"><p>Splitting a bill needs JavaScript.</p></div></noscript>
+</div>
+{% endblock %}
+{% block scripts %}<script src="/static/split.js"></script>{% endblock %}

@@ -340,6 +340,8 @@ struct TxnRow {
     is_in: bool,
     pending: bool,
     hidden: bool,
+    /// "Your share $12.40" for a split bill.
+    share: Option<String>,
 }
 
 struct DayGroup {
@@ -430,15 +432,16 @@ pub async fn transactions(_: AuthUser, State(state): State<AppState>, headers: H
         .db
         .call(move |c| {
             let sql = format!(
-                "SELECT t.id, t.date, t.name, c.name, c.color, c.kind, a.name, a.mask, t.note, t.amount_cents, t.pending, t.hidden
-                 FROM transactions t JOIN categories c ON c.id = t.category_id JOIN accounts a ON a.id = t.account_id
+                "SELECT t.id, t.date, t.name, c.name, c.color, c.kind, a.name, a.mask, t.note, t.amount_cents, t.pending, t.hidden, sp.my_share_cents
+                 FROM transactions t JOIN categories c ON c.id = t.category_id JOIN accounts a ON a.id = t.account_id {}
                  {where_sql} ORDER BY t.date DESC, t.id DESC LIMIT {} OFFSET {offset}",
+                crate::split::SPLIT_JOIN,
                 PAGE_SIZE + 1
             );
             let mut stmt = c.prepare(&sql)?;
-            let rows: Vec<(i64, String, String, String, String, String, String, Option<String>, Option<String>, i64, bool, bool)> = stmt
+            let rows: Vec<(i64, String, String, String, String, String, String, Option<String>, Option<String>, i64, bool, bool, Option<i64>)> = stmt
                 .query_map(params_from_iter(vals.iter()), |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?))
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get(10)?, r.get(11)?, r.get(12)?))
                 })?
                 .collect::<Result<_, _>>()?;
             let total: i64 = c.query_row(
@@ -463,14 +466,14 @@ pub async fn transactions(_: AuthUser, State(state): State<AppState>, headers: H
     let has_more = rows.len() > PAGE_SIZE as usize;
     let mut groups: Vec<DayGroup> = vec![];
     let mut day_out: Vec<i64> = vec![];
-    for (id, date, name, cat, color, kind, acct, mask, note, amount, pending, hidden) in rows.into_iter().take(PAGE_SIZE as usize) {
+    for (id, date, name, cat, color, kind, acct, mask, note, amount, pending, hidden, share) in rows.into_iter().take(PAGE_SIZE as usize) {
         let label = day_label(&date, today);
         if groups.last().map(|g| g.label != label).unwrap_or(true) {
             groups.push(DayGroup { label, net: String::new(), rows: vec![] });
             day_out.push(0);
         }
         if kind == "expense" && !hidden {
-            *day_out.last_mut().unwrap() += amount;
+            *day_out.last_mut().unwrap() += share.unwrap_or(amount);
         }
         let (amount_s, is_in) = signed_amount(amount);
         groups.last_mut().unwrap().rows.push(TxnRow {
@@ -484,6 +487,7 @@ pub async fn transactions(_: AuthUser, State(state): State<AppState>, headers: H
             is_in,
             pending,
             hidden,
+            share: share.map(|s| format!("Your share {}", money::fmt(s))),
         });
     }
     for (g, out) in groups.iter_mut().zip(day_out) {
@@ -526,6 +530,19 @@ struct TxnTpl {
     categories: Vec<(i64, String)>,
     note: String,
     hidden: bool,
+    /// Money out can be split with friends.
+    can_split: bool,
+    split: Option<SplitSummary>,
+}
+
+struct SplitSummary {
+    saved: bool,
+    my_share: String,
+    total: String,
+    on_splitwise: bool,
+    /// The charge changed after the split was saved (e.g. a tip posted).
+    mismatch: Option<String>,
+    has_receipt: bool,
 }
 
 pub async fn transaction_page(_: AuthUser, State(state): State<AppState>, headers: HeaderMap, Path(id): Path<i64>) -> WebResult {
@@ -559,10 +576,22 @@ pub async fn transaction_page(_: AuthUser, State(state): State<AppState>, header
                 .optional()?;
             let mut s = c.prepare("SELECT id, name FROM categories ORDER BY kind DESC, name")?;
             let cats: Vec<(i64, String)> = s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
-            Ok((row, cats))
+            let split = crate::split::load(c, id)?;
+            Ok((row, cats, split))
         })
         .await?;
-    let (Some(r), categories) = row else { return Ok(not_found()) };
+    let (Some(r), categories, split) = row else { return Ok(not_found()) };
+    let charge = r.1;
+    let split = split.map(|s| SplitSummary {
+        saved: s.saved_at.is_some(),
+        my_share: s.my_share.map(money::fmt).unwrap_or_default(),
+        total: s.total.map(money::fmt).unwrap_or_default(),
+        on_splitwise: s.splitwise_expense_id.is_some(),
+        mismatch: s.total.filter(|t| *t != charge).map(|t| {
+            format!("Your card was charged {} but the split covers {}. Update the split to match.", money::fmt(charge), money::fmt(t))
+        }),
+        has_receipt: s.has_receipt,
+    });
     let (name, amount, date, pending, account_id, acct, mask, merchant, _merchant_key, pfc, category_id, note, hidden) = r;
     let (amount, is_in) = signed_amount(amount);
     let chrome = chrome(&state, "activity", &headers).await?;
@@ -584,9 +613,33 @@ pub async fn transaction_page(_: AuthUser, State(state): State<AppState>, header
         categories,
         note: note.unwrap_or_default(),
         hidden,
+        can_split: charge > 0,
+        split,
         chrome,
     };
     render(&tpl, flash)
+}
+
+#[derive(Template)]
+#[template(path = "split.html")]
+struct SplitTpl {
+    chrome: Chrome,
+    id: i64,
+}
+
+/// The split editor; the page itself is drawn by static/split.js from
+/// `/api/v1/transactions/{id}/split`.
+pub async fn split_page(_: AuthUser, State(state): State<AppState>, headers: HeaderMap, Path(id): Path<i64>) -> WebResult {
+    let exists = state
+        .db
+        .call(move |c| Ok(c.query_row("SELECT 1 FROM transactions WHERE id = ?1 AND amount_cents > 0", [id], |_| Ok(())).optional()?.is_some()))
+        .await?;
+    if !exists {
+        return Ok(not_found());
+    }
+    let chrome = chrome(&state, "activity", &headers).await?;
+    let flash = chrome.flash.is_some();
+    render(&SplitTpl { chrome, id }, flash)
 }
 
 #[derive(Deserialize)]

@@ -8,7 +8,8 @@
 //! - each budget is judged against a straight-line pace for the month, so it
 //!   can say "spending faster than planned" before it is actually over;
 //! - spending is counted exactly like the home page (expense categories,
-//!   refunds net against them, hidden transactions and accounts left out).
+//!   refunds net against them, hidden transactions and accounts left out,
+//!   only your share of a split bill).
 
 use std::collections::HashMap;
 
@@ -208,12 +209,14 @@ pub fn month_budgets(conn: &Connection, first: NaiveDate, today: NaiveDate) -> R
         .min()
         .map_or(avg_from, |d| d.min(avg_from));
     let mut spent: HashMap<(i64, String), i64> = HashMap::new();
-    let mut stmt = conn.prepare(
-        "SELECT t.category_id, substr(t.date, 1, 7), SUM(t.amount_cents)
-         FROM transactions t JOIN categories c ON c.id = t.category_id JOIN accounts a ON a.id = t.account_id
+    let mut stmt = conn.prepare(&format!(
+        "SELECT t.category_id, substr(t.date, 1, 7), SUM({})
+         FROM transactions t JOIN categories c ON c.id = t.category_id JOIN accounts a ON a.id = t.account_id {}
          WHERE c.kind = 'expense' AND t.hidden = 0 AND a.hidden = 0 AND t.date >= ?1 AND t.date < ?2
          GROUP BY t.category_id, substr(t.date, 1, 7)",
-    )?;
+        crate::split::SPENT,
+        crate::split::SPLIT_JOIN
+    ))?;
     for row in stmt.query_map(params![earliest.to_string(), next_month(first).to_string()], |r| {
         Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?))
     })? {

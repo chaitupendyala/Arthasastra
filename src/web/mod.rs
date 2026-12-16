@@ -4,10 +4,11 @@ mod api;
 mod budget_pages;
 pub mod fmt;
 mod pages;
+mod split_api;
 mod v1;
 
 use askama::Template;
-use axum::extract::{Request, State};
+use axum::extract::{DefaultBodyLimit, Request, State};
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Redirect, Response};
@@ -23,6 +24,7 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(health))
         .route("/static/app.css", get(css))
         .route("/static/app.js", get(js))
+        .route("/static/split.js", get(split_js))
         .route("/static/icon.svg", get(icon))
         .route("/static/icon-192.png", get(icon_192))
         .route("/static/icon-512.png", get(icon_512))
@@ -37,6 +39,7 @@ pub fn router(state: AppState) -> Router {
         .route("/budgets", get(budget_pages::budgets_page).post(budget_pages::budgets_save))
         .route("/transactions", get(pages::transactions))
         .route("/transactions/{id}", get(pages::transaction_page).post(pages::transaction_save))
+        .route("/transactions/{id}/split", get(pages::split_page))
         .route("/accounts", get(pages::accounts))
         .route("/accounts/manual", post(pages::manual_account_create))
         .route("/accounts/{id}", get(pages::account_page).post(pages::account_save))
@@ -68,6 +71,14 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/budgets/{id}", post(v1::budget_save))
         .route("/api/v1/transactions", get(v1::transactions))
         .route("/api/v1/transactions/{id}", get(v1::transaction).post(v1::transaction_save))
+        .route("/api/v1/transactions/{id}/split", get(split_api::get_split).post(split_api::save_split).delete(split_api::delete_split))
+        .route("/api/v1/transactions/{id}/split/draft", post(split_api::save_draft))
+        .route(
+            "/api/v1/transactions/{id}/receipt",
+            get(split_api::get_receipt)
+                .post(split_api::upload_receipt)
+                .layer(DefaultBodyLimit::max(crate::receipts::MAX_BYTES + 1024)),
+        )
         .route("/api/v1/accounts", get(v1::accounts).post(v1::account_create))
         .route("/api/v1/accounts/{id}", get(v1::account).post(v1::account_save).delete(v1::account_delete))
         .route("/api/v1/digests", get(v1::digests))
@@ -95,6 +106,9 @@ async fn css() -> Response {
 }
 async fn js() -> Response {
     asset("text/javascript; charset=utf-8", include_str!("../../static/app.js"))
+}
+async fn split_js() -> Response {
+    asset("text/javascript; charset=utf-8", include_str!("../../static/split.js"))
 }
 async fn icon() -> Response {
     asset("image/svg+xml", include_str!("../../static/icon.svg"))

@@ -28,10 +28,10 @@ use crate::{money, recurring, AppState};
 pub struct ApiError(StatusCode, String);
 
 impl ApiError {
-    fn new(code: StatusCode, msg: impl Into<String>) -> Self {
+    pub(super) fn new(code: StatusCode, msg: impl Into<String>) -> Self {
         ApiError(code, msg.into())
     }
-    fn not_found(what: &str) -> Self {
+    pub(super) fn not_found(what: &str) -> Self {
         ApiError(StatusCode::NOT_FOUND, format!("{what} not found"))
     }
 }
@@ -382,8 +382,9 @@ pub async fn transactions(_: AuthUser, State(state): State<AppState>, Query(f): 
         .call(move |c| {
             let sql = format!(
                 "SELECT t.id, t.date, t.name, t.merchant_name, t.category_id, c.name, c.color, c.kind, t.account_id, a.name, a.mask,
-                        t.note, t.amount_cents, t.pending, t.hidden
+                        t.note, t.amount_cents, t.pending, t.hidden, sp.my_share_cents
                  FROM transactions t JOIN categories c ON c.id = t.category_id JOIN accounts a ON a.id = t.account_id
+                 LEFT JOIN splits sp ON sp.transaction_id = t.id
                  {where_sql} ORDER BY t.date DESC, t.id DESC LIMIT {} OFFSET {offset}",
                 PAGE_SIZE + 1
             );
@@ -406,6 +407,7 @@ pub async fn transactions(_: AuthUser, State(state): State<AppState>, Query(f): 
                         "amount_cents": r.get::<_, i64>(12)?,
                         "pending": r.get::<_, bool>(13)?,
                         "hidden": r.get::<_, bool>(14)?,
+                        "my_share_cents": r.get::<_, Option<i64>>(15)?,
                     }))
                 })?
                 .collect::<Result<_, _>>()?;
@@ -429,8 +431,10 @@ pub async fn transaction(_: AuthUser, State(state): State<AppState>, Path(id): P
             Ok(c.query_row(
                 "SELECT t.id, t.date, t.authorized_date, t.name, t.merchant_name, t.amount_cents, t.pending, t.account_id, a.name, a.mask,
                         t.plaid_category_detailed, t.category_id, c.name, c.color, c.kind, t.category_source, t.note, t.hidden,
-                        EXISTS (SELECT 1 FROM rules r WHERE r.merchant_key = t.merchant_key)
-                 FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN categories c ON c.id = t.category_id WHERE t.id = ?1",
+                        EXISTS (SELECT 1 FROM rules r WHERE r.merchant_key = t.merchant_key),
+                        sp.transaction_id IS NOT NULL, sp.my_share_cents, sp.total_cents, sp.splitwise_expense_id IS NOT NULL
+                 FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN categories c ON c.id = t.category_id
+                 LEFT JOIN splits sp ON sp.transaction_id = t.id WHERE t.id = ?1",
                 [id],
                 |r| {
                     let (acct, mask): (String, Option<String>) = (r.get(8)?, r.get(9)?);
@@ -456,6 +460,16 @@ pub async fn transaction(_: AuthUser, State(state): State<AppState>, Path(id): P
                         "note": r.get::<_, Option<String>>(16)?,
                         "hidden": r.get::<_, bool>(17)?,
                         "has_rule": r.get::<_, bool>(18)?,
+                        // A bill split with friends: only `my_share_cents` counts (null while it's a draft).
+                        "split": if r.get::<_, bool>(19)? {
+                            json!({
+                                "my_share_cents": r.get::<_, Option<i64>>(20)?,
+                                "total_cents": r.get::<_, Option<i64>>(21)?,
+                                "on_splitwise": r.get::<_, bool>(22)?,
+                            })
+                        } else {
+                            Value::Null
+                        },
                     }))
                 },
             )
