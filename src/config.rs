@@ -31,6 +31,23 @@ pub struct NtfyConfig {
     pub token: Option<String>,
 }
 
+/// How uploaded bills are read (see `receipts`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum ReceiptConfig {
+    /// Tesseract and pdftotext on the Pi; nothing leaves your network.
+    Local,
+    /// Anthropic's API. Much better at messy photos; the bill leaves your network.
+    Claude { api_key: String, model: String, base_url: String },
+}
+
+#[derive(Clone, Debug)]
+pub struct SplitwiseConfig {
+    /// Personal API key from secure.splitwise.com/apps.
+    pub api_key: String,
+    /// Defaults to Splitwise's API; overridable for tests.
+    pub base_url: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct Config {
     pub bind: String,
@@ -47,6 +64,8 @@ pub struct Config {
     pub sync_hours: Vec<u32>,
     pub plaid: Option<PlaidConfig>,
     pub ntfy: Option<NtfyConfig>,
+    pub splitwise: Option<SplitwiseConfig>,
+    pub receipts: ReceiptConfig,
     pub backup_dir: Option<PathBuf>,
     pub backup_hour: u32,
     pub backup_keep: usize,
@@ -113,6 +132,21 @@ impl Config {
                 token: get("NTFY_TOKEN"),
             });
 
+        let splitwise = get("SPLITWISE_API_KEY").map(|api_key| SplitwiseConfig {
+            api_key: api_key.trim().to_string(),
+            base_url: get("SPLITWISE_BASE_URL").unwrap_or_else(|| "https://secure.splitwise.com/api/v3.0".into()).trim_end_matches('/').into(),
+        });
+
+        let receipts = match get("ARTHA_RECEIPT_PARSER").as_deref().unwrap_or("local") {
+            "local" | "tesseract" => ReceiptConfig::Local,
+            "claude" => ReceiptConfig::Claude {
+                api_key: get("ANTHROPIC_API_KEY").context("ARTHA_RECEIPT_PARSER=claude needs ANTHROPIC_API_KEY")?,
+                model: get("ARTHA_RECEIPT_MODEL").unwrap_or_else(|| "claude-haiku-5-5".into()),
+                base_url: get("ANTHROPIC_BASE_URL").unwrap_or_else(|| "https://api.anthropic.com".into()).trim_end_matches('/').into(),
+            },
+            other => bail!("ARTHA_RECEIPT_PARSER must be local or claude, got '{other}'"),
+        };
+
         let backup_hour = parse_num(get("ARTHA_BACKUP_HOUR"), 3, "ARTHA_BACKUP_HOUR")?;
         if backup_hour > 23 {
             bail!("ARTHA_BACKUP_HOUR must be 0-23");
@@ -128,6 +162,8 @@ impl Config {
             sync_hours,
             plaid,
             ntfy,
+            splitwise,
+            receipts,
             backup_dir: get("ARTHA_BACKUP_DIR").map(PathBuf::from),
             backup_hour,
             backup_keep: parse_num(get("ARTHA_BACKUP_KEEP"), 14, "ARTHA_BACKUP_KEEP")? as usize,
@@ -182,6 +218,8 @@ mod tests {
         assert_eq!(c.timezone, chrono_tz::America::Chicago);
         assert!(c.plaid.is_none());
         assert!(c.ntfy.is_none());
+        assert!(c.splitwise.is_none());
+        assert_eq!(c.receipts, ReceiptConfig::Local);
         assert!(!c.secure_cookies());
         assert_eq!(c.notify_link_base, "http://localhost:8080");
         let app = cfg(&[("ARTHA_DB_KEY", "0123456789abcdef"), ("ARTHA_NOTIFY_OPENS", "app")]).unwrap();
@@ -199,6 +237,12 @@ mod tests {
         assert!(cfg(&[k, ("PLAID_CLIENT_ID", "x")]).is_err());
         assert!(cfg(&[k, ("PLAID_CLIENT_ID", "x"), ("PLAID_SECRET", "y"), ("PLAID_ENV", "development")]).is_err());
         assert!(cfg(&[k, ("ARTHA_PUBLIC_URL", "pi.local")]).is_err());
+        assert!(cfg(&[k, ("ARTHA_RECEIPT_PARSER", "claude")]).is_err(), "needs a key");
+        assert!(cfg(&[k, ("ARTHA_RECEIPT_PARSER", "gpt")]).is_err());
+        let c = cfg(&[k, ("ARTHA_RECEIPT_PARSER", "claude"), ("ANTHROPIC_API_KEY", "sk")]).unwrap();
+        assert!(matches!(c.receipts, ReceiptConfig::Claude { ref model, .. } if model == "claude-haiku-5-5"));
+        let c = cfg(&[k, ("SPLITWISE_API_KEY", " key ")]).unwrap();
+        assert_eq!(c.splitwise.unwrap().api_key, "key");
     }
 
     #[test]

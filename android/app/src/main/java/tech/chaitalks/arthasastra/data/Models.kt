@@ -122,6 +122,8 @@ data class Txn(
     val amount: Long,
     val pending: Boolean,
     val hidden: Boolean,
+    /** Your share of a bill split with friends. */
+    val myShare: Long?,
 ) {
     companion object {
         fun from(o: JSONObject) = Txn(
@@ -138,6 +140,7 @@ data class Txn(
             amount = o.getLong("amount_cents"),
             pending = o.getBoolean("pending"),
             hidden = o.getBoolean("hidden"),
+            myShare = if (o.has("my_share_cents")) o.long("my_share_cents") else null,
         )
     }
 }
@@ -169,6 +172,8 @@ data class TxnDetail(
     val note: String?,
     val hidden: Boolean,
     val hasRule: Boolean,
+    /** Set when the bill was split with friends. */
+    val split: TxnSplit?,
 ) {
     companion object {
         fun from(o: JSONObject) = TxnDetail(
@@ -189,6 +194,7 @@ data class TxnDetail(
             note = o.str("note"),
             hidden = o.getBoolean("hidden"),
             hasRule = o.getBoolean("has_rule"),
+            split = TxnSplit.from(o.optJSONObject("split")),
         )
     }
 }

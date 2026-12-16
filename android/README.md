@@ -12,6 +12,10 @@ follows your phone's light or dark setting and has three home-screen widgets.
   refresh, and more load as you scroll.
 - **Transaction**: change the category (optionally as a rule for that
   merchant), add a note, hide it from totals.
+- **Split bill** (from a transaction): take a photo of the bill or pick a
+  photo or PDF, fix the lines it reads, add Splitwise friends, and tap the
+  grid to say who had what (tap again for 2× or 3×, hold for other shares).
+  Saving counts only your share and sends the rest to Splitwise.
 - **Accounts**: net worth by group; hide accounts; add, edit and delete
   manual accounts.
 - **Updates**: each sync's new transactions, grouped by account.

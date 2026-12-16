@@ -4,14 +4,41 @@
 
 mod common;
 
+use axum::routing::{get, post};
+use axum::{Json, Router};
 use chrono::Duration;
 use common::*;
 use serde_json::{json, Value};
 
+/// Splitwise with a few friends; expenses are accepted and forgotten.
+async fn demo_splitwise() -> String {
+    let router = Router::new()
+        .route("/get_current_user", get(|| async { Json(json!({"user": {"id": 1, "first_name": "Demo", "last_name": "User"}})) }))
+        .route(
+            "/get_friends",
+            get(|| async {
+                Json(json!({"friends": [
+                    {"id": 11, "first_name": "Ananya", "last_name": "Rao", "email": "ananya@example.com"},
+                    {"id": 12, "first_name": "Marcus", "last_name": "Lee", "email": "marcus@example.com"},
+                    {"id": 13, "first_name": "Priya", "last_name": "S", "email": "priya@example.com"},
+                    {"id": 14, "first_name": "Sam", "last_name": "Ortiz", "email": "sam@example.com"}
+                ]}))
+            }),
+        )
+        .route("/create_expense", post(|| async { Json(json!({"expenses": [{"id": 501}], "errors": {}})) }))
+        .route("/update_expense/{id}", post(|| async { Json(json!({"expenses": [{"id": 501}], "errors": {}})) }))
+        .route("/delete_expense/{id}", post(|| async { Json(json!({"success": true})) }));
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    format!("http://{addr}")
+}
+
 #[tokio::test]
 #[ignore]
 async fn demo_server() {
-    let h = start(&[]).await;
+    let splitwise = demo_splitwise().await;
+    let h = start(&[("SPLITWISE_API_KEY", "demo"), ("SPLITWISE_BASE_URL", &splitwise)]).await;
     h.sign_up().await;
     let today = h.state.today();
     let d = |n: i64| (today - Duration::days(n)).to_string();
@@ -60,6 +87,8 @@ async fn demo_server() {
             txn("n2", "acc-cc", 54.12, &d(0), "H-E-B #455", Some("H-E-B"), true, None, ("FOOD_AND_DRINK", "FOOD_AND_DRINK_GROCERIES")),
             txn("n3", "acc-chk", 120.0, &d(1), "ZELLE TRANSFER", None, false, None, ("TRANSFER_OUT", "TRANSFER_OUT_ACCOUNT_TRANSFER")),
             txn("n4", "acc-cc", 64.30, &d(1), "TARGET 00012", Some("Target"), false, None, ("GENERAL_MERCHANDISE", "GENERAL_MERCHANDISE_SUPERSTORES")),
+            // A dinner you paid for everyone (tests/fixtures/receipt.jpg is its bill).
+            txn("n5", "acc-cc", 75.00, &d(0), "TAJ PALACE AUSTIN", Some("Taj Palace"), false, None, ("FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT")),
         ],
         vec![],
         vec![],

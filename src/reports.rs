@@ -1,5 +1,6 @@
 //! Read-side queries behind the pages. Rules that decide every number:
-//! - spending = expense-category transactions (refunds net against them);
+//! - spending = expense-category transactions (refunds net against them),
+//!   counting only your share of a bill you split;
 //! - income = income-category transactions;
 //! - transfers and card payments count as neither;
 //! - hidden transactions and hidden accounts are left out.
@@ -70,14 +71,17 @@ pub struct MonthSummary {
 
 pub fn month_summary(conn: &Connection, first: NaiveDate) -> Result<MonthSummary> {
     let (from, to) = (first.to_string(), next_month(first).to_string());
-    let mut stmt = conn.prepare(
-        "SELECT c.id, c.name, c.color, SUM(t.amount_cents) AS total
+    let mut stmt = conn.prepare(&format!(
+        "SELECT c.id, c.name, c.color, SUM({}) AS total
          FROM transactions t
          JOIN categories c ON c.id = t.category_id
          JOIN accounts a ON a.id = t.account_id
+         {}
          WHERE c.kind = 'expense' AND t.hidden = 0 AND a.hidden = 0 AND t.date >= ?1 AND t.date < ?2
          GROUP BY c.id HAVING total != 0 ORDER BY total DESC",
-    )?;
+        crate::split::SPENT,
+        crate::split::SPLIT_JOIN
+    ))?;
     let by_category: Vec<CategoryTotal> = stmt
         .query_map(params![from, to], |r| Ok(CategoryTotal { id: r.get(0)?, name: r.get(1)?, color: r.get(2)?, cents: r.get(3)? }))?
         .collect::<Result<_, _>>()?;

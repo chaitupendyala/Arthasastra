@@ -77,6 +77,38 @@ class Api(private val session: Session) {
         return JSONObject(request("POST", "/api/v1/transactions/$id", body)).optInt("rule_updated", 0)
     }
 
+    // ------------------------------------------------------------ bill splitting
+
+    suspend fun split(id: Long, refresh: Boolean = false): SplitData =
+        SplitData.from(obj("/api/v1/transactions/$id/split" + if (refresh) "?refresh=1" else ""))
+
+    /** Uploads a bill (JPEG or PDF) and has the Pi read it into lines. */
+    suspend fun uploadReceipt(id: Long, bytes: ByteArray, contentType: String): SplitData =
+        SplitData.from(
+            JSONObject(
+                request(
+                    "POST", "/api/v1/transactions/$id/receipt", null,
+                    raw = bytes, rawType = contentType, readTimeoutMs = 180_000,
+                ),
+            ),
+        )
+
+    /** Keeps an edited sheet as a draft; returns everyone's new shares. */
+    suspend fun splitDraft(id: Long, sheet: Sheet): Computed {
+        val body = JSONObject().put("sheet", sheet.toJson())
+        return Computed.from(JSONObject(request("POST", "/api/v1/transactions/$id/split/draft", body)).getJSONObject("computed"))
+    }
+
+    /** Saves the split: only your share counts, and Splitwise gets the rest. */
+    suspend fun saveSplit(id: Long, sheet: Sheet): SplitData {
+        val body = JSONObject().put("sheet", sheet.toJson())
+        return SplitData.from(JSONObject(request("POST", "/api/v1/transactions/$id/split", body, readTimeoutMs = 60_000)))
+    }
+
+    suspend fun deleteSplit(id: Long) {
+        request("DELETE", "/api/v1/transactions/$id/split", null, readTimeoutMs = 60_000)
+    }
+
     suspend fun accounts(): AccountsData = AccountsData.from(obj("/api/v1/accounts"))
 
     suspend fun account(id: Long): AccountDetail = AccountDetail.from(obj("/api/v1/accounts/$id"))
@@ -122,6 +154,8 @@ class Api(private val session: Session) {
         auth: Boolean = true,
         base: String = session.server,
         readTimeoutMs: Int = 30_000,
+        raw: ByteArray? = null,
+        rawType: String? = null,
     ): String = withContext(Dispatchers.IO) {
         val conn = try {
             URL(base + path).openConnection() as HttpURLConnection
@@ -139,6 +173,11 @@ class Api(private val session: Session) {
                 conn.doOutput = true
                 conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
                 conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            } else if (raw != null) {
+                conn.doOutput = true
+                conn.setFixedLengthStreamingMode(raw.size)
+                conn.setRequestProperty("Content-Type", rawType ?: "application/octet-stream")
+                conn.outputStream.use { it.write(raw) }
             }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream

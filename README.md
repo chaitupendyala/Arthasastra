@@ -15,6 +15,8 @@ Read how I built it: [Self-Hosted Expense Tracker on a Raspberry Pi with Plaid a
   ("spending faster than the month allows") and alerts at 80% and over.
 - Recategorise transactions, add rules and notes, track manual accounts
   (a house, a car, cash).
+- Paid for everyone? Upload the bill, pick who had what, and only your share
+  counts toward spending and budgets; the rest becomes a Splitwise expense.
 - Android app with home-screen widgets; the website works on any device.
 - Everything is stored in one encrypted SQLite file, backed up nightly.
 
@@ -75,6 +77,7 @@ in Docker Compose. The Android app and the website talk to the same server.
 | Numbers | Spending = expense categories (refunds net against them). Income = income categories. Transfers and credit-card payments count as neither. Net worth = everything you own minus everything you owe (cards, loans), across linked and manual accounts. |
 | First link | The app asks Plaid for 730 days (about two years, Plaid's maximum). Plaid delivers it in stages, so the app checks that bank every 5 minutes until the full history is in (giving up after 6 hours). None of this history triggers notifications. |
 | Budgets | A limit per expense category repeats monthly; changing it applies from the current month on, so past months keep theirs. Spending counts the same way as the home page. Each budget is compared with an even pace through the month (amber once it runs 10 points ahead, red when over). Rollover is opt-in per category: from the month it is turned on, what's left carries forward and overspending comes out of it. Crossing 80% or going over is added to that sync's notification, once per category per month. |
+| Bill splitting | Upload a photo or PDF of a bill to any charge. It's read into lines (items, tax, tip, fees, discounts) on the Pi with Tesseract, or by Claude if you choose. If the card was charged more than the bill and the bill has no tip, the difference is added as the tip. You pick who had what in a grid: items down the side, you and your Splitwise friends across the top, each share 1×, 2×, ½× or any ratio. Tax, tip and fees follow what each person's items came to; shares are rounded so they add up to the cent. Saving makes only your share count toward spending and budgets, and creates (or updates) one Splitwise expense where you paid and everyone else owes their part. A split made while a charge is pending moves to the posted charge, which is flagged if its amount no longer matches. |
 | Recurring | Detected locally: same merchant, regular interval, stable amount. Groceries, restaurants, shopping, gas and personal care are left out, since a weekly grocery run is a habit, not a bill. |
 | Alerts | A bank that needs a fresh login is paused and alerted once. Three failed syncs in a row trigger one alert. A failed backup triggers an alert. |
 
@@ -198,6 +201,24 @@ ntfy runs next to the app and only your account can read it.
    website, set `ARTHA_NOTIFY_OPENS=app` in `.env`.
 4. Send a test from the website: **Settings → Send a test notification**.
 
+### 6. Splitwise (optional)
+
+For splitting bills with friends:
+
+1. Sign in at [secure.splitwise.com/apps](https://secure.splitwise.com/apps),
+   choose **Register your application** (any name and homepage will do), and
+   copy the **API key** it shows.
+2. Put it in `.env` as `SPLITWISE_API_KEY`, then `docker compose up -d`.
+
+Bills are read on the Pi by default, so they never leave your network. A
+crumpled or handwritten bill reads far better with Claude: set
+`ARTHA_RECEIPT_PARSER=claude` and `ANTHROPIC_API_KEY` (from
+[console.anthropic.com](https://console.anthropic.com)). The bill image is
+then sent to Anthropic's API. Either way you can fix every line before saving.
+
+Uploaded bills are stored inside the encrypted database, so they're in the
+backups too.
+
 ### Updating
 
 Pull the new code, then rebuild:
@@ -226,6 +247,10 @@ Installs from before usernames existed sign in as **admin**; change it under
 | `NTFY_PUBLIC_URL` | `http://localhost:8091` | ntfy as your phone reaches it. |
 | `NTFY_URL` | `http://ntfy` | ntfy as the server reaches it (set by compose). |
 | `NTFY_TOKEN` | unset | Access token for publishing. |
+| `SPLITWISE_API_KEY` | unset | Turns on splitting with Splitwise friends. |
+| `ARTHA_RECEIPT_PARSER` | `local` | How bills are read: `local` (Tesseract and pdftotext on the server) or `claude` (Anthropic's API; the bill leaves your network). |
+| `ANTHROPIC_API_KEY` | unset | Needed for `ARTHA_RECEIPT_PARSER=claude`. |
+| `ARTHA_RECEIPT_MODEL` | `claude-haiku-5-5` | Claude model that reads bills. |
 | `ARTHA_BACKUP_DIR` | `/backups` in Docker | Where nightly backups go. |
 | `ARTHA_BACKUP_HOUR` | `3` | Local hour for the backup. |
 | `ARTHA_BACKUP_KEEP` | `14` | Backups to keep. |
@@ -283,6 +308,10 @@ sign (positive = money out).
 | `GET categories`, `GET rules`, `DELETE rules/{id}` | |
 | `GET`/`POST accounts`, `GET`/`POST`/`DELETE accounts/{id}` | Manual accounts: create, rename, set balance, delete; any account: hide |
 | `GET digests`, `GET digests/{id}` | Updates |
+| `GET transactions/{id}/split` | The bill as a sheet (lines, people, weights), everyone's shares, your Splitwise friends |
+| `POST transactions/{id}/receipt` | Upload a bill as the raw body (`image/jpeg`, `image/png`, `image/webp` or `application/pdf`, up to 15 MB); it's read into lines. `GET` returns it |
+| `POST transactions/{id}/split/draft` | Keep `{sheet}` as a draft; returns the new shares |
+| `POST`/`DELETE transactions/{id}/split` | Save `{sheet}`: only your share counts, Splitwise expense added or updated. Delete undoes both |
 | `POST sync` | Sync now |
 
 240:## Backups and restore

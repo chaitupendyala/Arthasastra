@@ -11,7 +11,7 @@ RUN cargo build --release --locked && strip target/release/arthasastr
 
 FROM debian:bookworm-slim
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates tzdata curl \
+ && apt-get install -y --no-install-recommends ca-certificates tzdata curl tesseract-ocr tesseract-ocr-eng poppler-utils \
  && rm -rf /var/lib/apt/lists/* \
  && useradd --system --uid 10001 --home /data artha \
  && mkdir -p /data /backups && chown artha /data /backups

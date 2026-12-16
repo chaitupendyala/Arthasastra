@@ -16,6 +16,27 @@
   </dl>
 </section>
 
+{% if can_split %}
+<section class="card split-card">
+  {% if let Some(s) = split %}
+    {% if s.saved %}
+    <div class="card-head"><h2>Split</h2><a class="pill" href="/transactions/{{ id }}/split">Edit</a></div>
+    <p><strong>Your share {{ s.my_share }}</strong> <span class="muted">of {{ s.total }}{% if s.on_splitwise %} · on Splitwise{% endif %}</span></p>
+    <p class="muted small">Only your share counts toward spending and budgets.</p>
+    {% if let Some(m) = s.mismatch %}<p class="warn-text small">{{ m }}</p>{% endif %}
+    {% else %}
+    <div class="card-head"><h2>Split</h2></div>
+    <p class="muted">You started splitting this bill{% if s.has_receipt %} and uploaded it{% endif %}. It isn't saved yet, so the full charge still counts.</p>
+    <div class="stack"><a class="button primary wide" href="/transactions/{{ id }}/split">Continue splitting</a></div>
+    {% endif %}
+  {% else %}
+  <div class="card-head"><h2>Paid for others?</h2></div>
+  <p class="muted">Upload the bill, say who had what, and only your share counts toward your budget. Everyone else's goes to Splitwise.</p>
+  <div class="stack"><a class="button primary wide" href="/transactions/{{ id }}/split">Upload bill and split</a></div>
+  {% endif %}
+</section>
+{% endif %}
+
 <form class="card" method="post" action="/transactions/{{ id }}">
   <label>Category
     <select name="category_id">

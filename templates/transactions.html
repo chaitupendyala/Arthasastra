@@ -42,7 +42,7 @@
           <div class="name">{{ t.name }}{% if t.pending %} <span class="badge">Pending</span>{% endif %}{% if t.hidden %} <span class="badge">Hidden</span>{% endif %}</div>
           <div class="muted small">{{ t.category }} · {{ t.account }}{% if let Some(n) = t.note %} · {{ n }}{% endif %}</div>
         </div>
-        <span class="amt{% if t.is_in %} pos{% endif %}">{{ t.amount }}</span>
+        <span class="amt{% if t.is_in %} pos{% endif %}">{{ t.amount }}{% if let Some(s) = t.share %}<span class="share">{{ s }}</span>{% endif %}</span>
       </a>
     </li>
     {% endfor %}
