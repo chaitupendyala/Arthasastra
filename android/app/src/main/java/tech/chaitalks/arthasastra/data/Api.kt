@@ -45,6 +45,18 @@ class Api(private val session: Session) {
 
     suspend fun widget(): WidgetData = WidgetData.from(obj("/api/v1/widget"))
 
+    /** Every spending category with its limit and this month's progress. */
+    suspend fun budgets(month: String? = null): Budgets =
+        Budgets.from(obj("/api/v1/budgets" + (month?.let { "?month=$it" } ?: "")))
+
+    /** Sets a category's monthly limit from this month on; a blank [limit] removes it. */
+    suspend fun saveBudget(categoryId: Long, limit: String?, rollover: Boolean): Budgets {
+        val body = JSONObject()
+            .put("limit", limit?.trim()?.takeIf { it.isNotEmpty() } ?: JSONObject.NULL)
+            .put("rollover", rollover)
+        return Budgets.from(JSONObject(request("POST", "/api/v1/budgets/$categoryId", body)))
+    }
+
     suspend fun categories(): List<Category> = arr("/api/v1/categories").objects().map(Category::from)
 
     suspend fun transactions(filter: TxnFilter, page: Int): TxnPage {

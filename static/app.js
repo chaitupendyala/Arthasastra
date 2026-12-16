@@ -75,5 +75,13 @@
     if (msg && !window.confirm(msg)) ev.preventDefault();
   });
 
+  // Budgets page: "Use 3-month avg" fills in the limit field.
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-fill]');
+    if (!b) return;
+    var input = document.getElementById(b.getAttribute('data-fill'));
+    if (input) { input.value = b.getAttribute('data-value'); input.focus(); }
+  });
+
   window.ArthaLink = { open: open, resumeOAuth: resumeOAuth };
 })();

@@ -395,3 +395,28 @@ label.check strong { margin-left: 4px; }
 details.card > summary { list-style: none; color: var(--accent); font-weight: 400; padding: 4px 0; }
 details.card > summary::-webkit-details-marker { display: none; }
 details.card[open] > summary { color: var(--text); font-weight: 800; font-size: 20px; line-height: 24px; margin-bottom: 8px; }
+
+/* ------------------------------------------------------------- budgets */
+.budget-total { margin-bottom: 4px; }
+.budget-total .big { font-weight: 800; }
+.budget-total .bar { margin: 8px 0 8px; }
+.bar.paced { position: relative; overflow: visible; }
+.bar.paced > span { overflow: hidden; }
+.bar > i.pace { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text); opacity: .55; }
+.bar.thin > i.pace { top: -2px; bottom: -2px; }
+.fill-ok { background: var(--pos); }
+.fill-ahead { background: var(--warn); }
+.fill-over { background: var(--neg); }
+.fill-none { background: var(--muted); }
+.b-ok { color: var(--text); }
+.b-ahead { color: var(--warn); }
+.b-over { color: var(--neg); }
+.cats .b-detail { margin-top: 6px; }
+.budget-edit { align-items: flex-start !important; }
+.budget-edit .cat-line .grow { font-weight: 700; }
+.budget-edit .muted.small { white-space: normal !important; }
+.budget-edit label.limit { flex: none; width: 112px; margin: 0; }
+.budget-edit label.limit input { font-variant-numeric: tabular-nums; }
+.budget-opts { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 4px; }
+.budget-opts label.check { margin: 0; padding: 4px 0; font-size: 14px; }
+.budget-opts label.check { flex: none; width: auto; }

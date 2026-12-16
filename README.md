@@ -11,6 +11,8 @@ Read how I built it: [Self-Hosted Expense Tracker on a Raspberry Pi with Plaid a
   listing the new transactions by account.
 - Net worth, spending by category, income against spending, salary deposits,
   and recurring bills and subscriptions.
+- Monthly budgets per category, with optional rollover, a pace check
+  ("spending faster than the month allows") and alerts at 80% and over.
 - Recategorise transactions, add rules and notes, track manual accounts
   (a house, a car, cash).
 - Android app with home-screen widgets; the website works on any device.
@@ -72,6 +74,7 @@ in Docker Compose. The Android app and the website talk to the same server.
 | Updates | Transactions dated within the last 7 days that were not seen before become one update. The first two-year backfill after linking, and late-arriving old transactions, are filed silently. A pending charge that later posts is not reported twice, and keeps your category and note. |
 | Numbers | Spending = expense categories (refunds net against them). Income = income categories. Transfers and credit-card payments count as neither. Net worth = everything you own minus everything you owe (cards, loans), across linked and manual accounts. |
 | First link | The app asks Plaid for 730 days (about two years, Plaid's maximum). Plaid delivers it in stages, so the app checks that bank every 5 minutes until the full history is in (giving up after 6 hours). None of this history triggers notifications. |
+| Budgets | A limit per expense category repeats monthly; changing it applies from the current month on, so past months keep theirs. Spending counts the same way as the home page. Each budget is compared with an even pace through the month (amber once it runs 10 points ahead, red when over). Rollover is opt-in per category: from the month it is turned on, what's left carries forward and overspending comes out of it. Crossing 80% or going over is added to that sync's notification, once per category per month. |
 | Recurring | Detected locally: same merchant, regular interval, stable amount. Groceries, restaurants, shopping, gas and personal care are left out, since a weekly grocery run is a habit, not a bill. |
 | Alerts | A bank that needs a fresh login is paused and alerted once. Three failed syncs in a row trigger one alert. A failed backup triggers an alert. |
 
@@ -143,7 +146,7 @@ The first time it opens, you land on **Settings**:
   the account.
 
 Add the widgets from your home screen: long-press → **Widgets** →
-**Arthaśāstṛ** (net worth and this month, or recent transactions).
+**Arthaśāstṛ** (net worth and this month, budgets, or recent transactions).
 
 Prefer the website? Open the server address in your phone's browser and
 choose **Add to Home Screen**.
@@ -272,7 +275,9 @@ sign (positive = money out).
 | `POST setup` | First run only: create the account, returns a token |
 | `GET me` | The signed-in username |
 | `GET summary?month=YYYY-MM` | Everything on the home page |
-| `GET widget` | Net worth, this month, last 5 transactions |
+| `GET widget` | Net worth, this month, budgets, last 5 transactions |
+| `GET budgets?month=YYYY-MM` | Every spending category with its limit, spent, left, pace and status |
+| `POST budgets/{category_id}` | Save `{limit: "400" or null, rollover}`; applies from this month on |
 | `GET transactions?q&account&category&from&to&min&max&page` | 50 per page |
 | `GET`/`POST transactions/{id}` | Read; save `{category_id, note, hidden, make_rule}` |
 | `GET categories`, `GET rules`, `DELETE rules/{id}` | |

@@ -611,8 +611,25 @@ pub fn create_digest(conn: &mut Connection, run_id: Option<i64>, txn_ids: &[i64]
 
 async fn create_and_send_digest(state: &AppState, run_id: i64, ids: Vec<i64>) -> Result<i64> {
     let now = crate::db::now_rfc3339();
-    let (digest_id, summary) = state.db.call(move |c| create_digest(c, Some(run_id), &ids, &now)).await.context("creating digest")?;
-    let push = summary.push(format!("{}/digests/{digest_id}", state.cfg.notify_link_base));
+    let today = state.today();
+    let (digest_id, summary, alerts) = state
+        .db
+        .call(move |c| {
+            let (id, summary) = create_digest(c, Some(run_id), &ids, &now)?;
+            let alerts = crate::budgets::new_alerts(c, today, &now).unwrap_or_else(|e| {
+                tracing::warn!("could not check budgets: {e:#}");
+                vec![]
+            });
+            Ok((id, summary, alerts))
+        })
+        .await
+        .context("creating digest")?;
+    let mut push = summary.push(format!("{}/digests/{digest_id}", state.cfg.notify_link_base));
+    if !alerts.is_empty() {
+        push.message.push('\n');
+        push.message.push_str(&alerts.join("\n"));
+        push.tags.push("warning");
+    }
     let result = state.notifier.send(&push).await;
     let (pushed, err) = match result {
         Ok(true) => (1, None),

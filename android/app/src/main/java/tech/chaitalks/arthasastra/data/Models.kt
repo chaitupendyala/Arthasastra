@@ -45,6 +45,8 @@ data class Summary(
     val lastSyncAt: String?,
     val nextSync: String,
     val needsRelogin: List<String>,
+    /** Budgeted categories for this month; null from a server without budgets. */
+    val budgets: Budgets?,
 ) {
     companion object {
         fun from(o: JSONObject) = Summary(
@@ -74,6 +76,7 @@ data class Summary(
             lastSyncAt = o.str("last_sync_at"),
             nextSync = o.getString("next_sync"),
             needsRelogin = o.getJSONArray("needs_relogin").strings(),
+            budgets = o.optJSONObject("budgets")?.let(Budgets::from),
         )
     }
 }
@@ -347,6 +350,7 @@ data class WidgetData(
     val income: Long,
     val left: Long,
     val recent: List<MiniTxn>,
+    val budgets: Budgets?,
     val asOf: String,
 ) {
     companion object {
@@ -357,7 +361,93 @@ data class WidgetData(
             income = o.getLong("income_cents"),
             left = o.getLong("left_cents"),
             recent = o.getJSONArray("recent").objects().map(MiniTxn::from),
+            budgets = o.optJSONObject("budgets")?.let(Budgets::from),
             asOf = o.getString("as_of"),
         )
+    }
+}
+
+/**
+ * One category's budget for a month. `status` is "ok", "ahead" (spending
+ * faster than the month allows), "over", or "none" (no limit set).
+ */
+data class BudgetLine(
+    val categoryId: Long,
+    val name: String,
+    val color: String,
+    val limit: Long?,
+    val rollover: Boolean,
+    val carry: Long,
+    val available: Long,
+    val spent: Long,
+    val left: Long,
+    val pace: Long?,
+    val perDay: Long?,
+    val average: Long,
+    val usedPct: Int,
+    val pacePct: Int?,
+    val status: String,
+) {
+    val budgeted: Boolean get() = limit != null
+
+    companion object {
+        fun from(o: JSONObject) = BudgetLine(
+            categoryId = o.getLong("category_id"),
+            name = o.getString("name"),
+            color = o.getString("color"),
+            limit = o.long("limit_cents"),
+            rollover = o.getBoolean("rollover"),
+            carry = o.getLong("carry_cents"),
+            available = o.getLong("available_cents"),
+            spent = o.getLong("spent_cents"),
+            left = o.getLong("left_cents"),
+            pace = o.long("pace_cents"),
+            perDay = o.long("per_day_cents"),
+            average = o.getLong("average_cents"),
+            usedPct = o.getInt("used_pct"),
+            pacePct = if (o.isNull("pace_pct")) null else o.optInt("pace_pct"),
+            status = o.getString("status"),
+        )
+    }
+}
+
+data class Budgets(
+    val month: String,
+    val monthLabel: String,
+    val isCurrentMonth: Boolean,
+    val daysLeft: Int,
+    val any: Boolean,
+    val totalAvailable: Long,
+    val totalSpent: Long,
+    val totalLeft: Long,
+    val totalPace: Long?,
+    val totalStatus: String,
+    val unbudgeted: Long,
+    val items: List<BudgetLine>,
+    /** The JSON this came from, so widgets can cache it as is. */
+    val json: String,
+) {
+    val totalPct: Int get() = if (totalAvailable > 0) (totalSpent.coerceAtLeast(0) * 100 / totalAvailable).toInt().coerceIn(0, 100) else 0
+    val totalPacePct: Int? get() = totalPace?.takeIf { totalAvailable > 0 }?.let { (it * 100 / totalAvailable).toInt().coerceIn(0, 100) }
+
+    companion object {
+        fun from(o: JSONObject): Budgets {
+            val t = o.getJSONObject("total")
+            return Budgets(
+                month = o.getString("month"),
+                monthLabel = o.getString("month_label"),
+                isCurrentMonth = o.getBoolean("is_current_month"),
+                daysLeft = o.getInt("days_left"),
+                any = o.getBoolean("any"),
+                totalAvailable = t.getLong("available_cents"),
+                totalSpent = t.getLong("spent_cents"),
+                totalLeft = t.getLong("left_cents"),
+                totalPace = t.long("pace_cents"),
+                totalStatus = t.getString("status"),
+                unbudgeted = o.getLong("unbudgeted_cents"),
+                items = o.getJSONArray("items").objects().map(BudgetLine::from),
+                json = o.toString(),
+            )
+        }
     }
 }

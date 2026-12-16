@@ -43,6 +43,7 @@ sealed interface Screen {
     data object Accounts : Screen
     data object Updates : Screen
     data object Settings : Screen
+    data object Budgets : Screen
     data class Txn(val id: Long) : Screen
     data class AccountDetail(val id: Long) : Screen
     data class Digest(val id: Long) : Screen
@@ -131,6 +132,7 @@ private fun screenFor(uri: Uri): Screen? {
         parts[0] == "accounts" && parts.size >= 2 -> parts[1].toLongOrNull()?.let { Screen.AccountDetail(it) }
         parts[0] == "accounts" -> Screen.Accounts
         parts[0] == "settings" || parts[0] == "connections" -> Screen.Settings
+        parts[0] == "budgets" -> Screen.Budgets
         parts.size >= 2 && parts[0] == "digests" -> parts[1].toLongOrNull()?.let { Screen.Digest(it) }
         parts.size == 1 && parts[0] == "digests" -> Screen.Updates
         parts.size >= 2 && parts[0] == "transactions" -> parts[1].toLongOrNull()?.let { Screen.Txn(it) }
@@ -155,6 +157,7 @@ private fun MainApp(link: Uri?, onLinkHandled: () -> Unit) {
                     when (target) {
                         is Screen.Digest -> Screen.Updates
                         is Screen.AccountDetail -> Screen.Accounts
+                        is Screen.Budgets -> Screen.Home
                         else -> Screen.Activity()
                     },
                 )
@@ -206,6 +209,7 @@ private fun MainApp(link: Uri?, onLinkHandled: () -> Unit) {
                     Screen.Accounts -> AccountsScreen()
                     Screen.Updates -> UpdatesScreen()
                     Screen.Settings -> SettingsScreen()
+                    Screen.Budgets -> BudgetsScreen()
                     is Screen.Txn -> TransactionScreen(s.id)
                     is Screen.AccountDetail -> AccountScreen(s.id)
                     is Screen.Digest -> DigestScreen(s.id)

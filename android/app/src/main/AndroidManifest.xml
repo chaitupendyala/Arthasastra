@@ -55,6 +55,18 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_recent_info" />
         </receiver>
+
+        <receiver
+            android:name=".widget.BudgetWidget"
+            android:exported="false"
+            android:label="@string/widget_budgets">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_budgets_info" />
+        </receiver>
     </application>
 
 </manifest>

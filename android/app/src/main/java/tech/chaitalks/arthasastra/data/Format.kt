@@ -28,6 +28,12 @@ object Money {
     fun signed(cents: Long): Pair<String, Boolean> =
         if (cents < 0) "+${fmt(-cents)}" to true else fmt(cents) to false
 
+    /** A budget's headline: `$120 left` or `$40 over`. */
+    fun leftOrOver(left: Long): String = if (left < 0) "${whole(-left)} over" else "${whole(left)} left"
+
+    /** For a limit field: `400` for whole dollars, `412.50` otherwise. */
+    fun limit(cents: Long): String = if (cents % 100 == 0L) (cents / 100).toString() else plain(cents)
+
     /** For editing: `1250.00`. */
     fun plain(cents: Long): String {
         val abs = Math.abs(cents)

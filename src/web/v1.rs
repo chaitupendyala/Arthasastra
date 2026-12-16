@@ -18,6 +18,7 @@ use serde_json::{json, Value};
 use super::fmt::type_label;
 use super::pages::{self, TxnFilter};
 use crate::auth::{self, AuthUser};
+use crate::budgets;
 use crate::reports::{self, month_start};
 use crate::sync::account_label;
 use crate::{money, recurring, AppState};
@@ -170,9 +171,10 @@ pub async fn summary(_: AuthUser, State(state): State<AppState>, Query(q): Query
     let current = month_start(today);
     let first = q.month.as_deref().and_then(parse_month).filter(|d| *d <= current).unwrap_or(current);
     let prev_first = first - Months::new(1);
-    let (summary, prev, inputs, paychecks, nw, last_sync) = state
+    let (summary, prev, inputs, paychecks, nw, last_sync, mb) = state
         .db
         .call(move |c| {
+            let mb = budgets::month_budgets(c, first, today)?;
             let summary = reports::month_summary(c, first)?;
             let prev = reports::month_summary(c, prev_first)?;
             let inputs = reports::recurring_inputs(c, today - Duration::days(400))?;
@@ -180,7 +182,7 @@ pub async fn summary(_: AuthUser, State(state): State<AppState>, Query(q): Query
             let nw = reports::net_worth(c)?;
             let last_sync: Option<String> =
                 c.query_row("SELECT MAX(finished_at) FROM sync_runs WHERE status IN ('ok', 'partial')", [], |r| r.get(0))?;
-            Ok((summary, prev, inputs, paychecks, nw, last_sync))
+            Ok((summary, prev, inputs, paychecks, nw, last_sync, mb))
         })
         .await?;
     let series = recurring::detect(&inputs, today);
@@ -211,15 +213,18 @@ pub async fn summary(_: AuthUser, State(state): State<AppState>, Query(q): Query
         "last_sync_at": last_sync,
         "next_sync": pages::next_sync_label(&state),
         "needs_relogin": broken_banks(&state).await?,
+        "budgets": budgets_json(&mb, false),
     }))
 }
 
 /// Small payload for home-screen widgets.
 pub async fn widget(_: AuthUser, State(state): State<AppState>) -> ApiResult {
-    let first = month_start(state.today());
-    let (summary, nw, recent) = state
+    let today = state.today();
+    let first = month_start(today);
+    let (summary, nw, recent, mb) = state
         .db
         .call(move |c| {
+            let mb = budgets::month_budgets(c, first, today)?;
             let summary = reports::month_summary(c, first)?;
             let nw = reports::net_worth(c)?;
             let mut s = c.prepare(
@@ -236,7 +241,7 @@ pub async fn widget(_: AuthUser, State(state): State<AppState>) -> ApiResult {
                     }))
                 })?
                 .collect::<Result<_, _>>()?;
-            Ok((summary, nw, recent))
+            Ok((summary, nw, recent, mb))
         })
         .await?;
     ok(json!({
@@ -247,8 +252,105 @@ pub async fn widget(_: AuthUser, State(state): State<AppState>) -> ApiResult {
         "left_cents": summary.income - summary.spent,
         "top_categories": summary.by_category.into_iter().take(3).map(|c| json!({ "name": c.name, "color": c.color, "cents": c.cents })).collect::<Vec<_>>(),
         "recent": recent,
+        "budgets": budgets_json(&mb, false),
         "as_of": state.now().to_rfc3339(),
     }))
+}
+
+// ------------------------------------------------------------------ budgets
+
+fn budget_line_json(l: &budgets::Line) -> Value {
+    json!({
+        "category_id": l.category_id,
+        "name": l.name,
+        "color": l.color,
+        "limit_cents": l.limit,
+        "rollover": l.rollover,
+        "carry_cents": l.carry,
+        "available_cents": l.available,
+        "spent_cents": l.spent,
+        "left_cents": l.left,
+        "pace_cents": l.pace,
+        "per_day_cents": l.per_day,
+        "average_cents": l.average,
+        "used_pct": l.used_pct(),
+        "pace_pct": l.pace_pct(),
+        "status": l.status.as_str(),
+    })
+}
+
+/// One month of budgets. `all` includes categories without a limit (for
+/// the editing screen); otherwise only budgeted ones, most used first.
+fn budgets_json(mb: &budgets::MonthBudgets, all: bool) -> Value {
+    let total_pace = mb.total_pace();
+    json!({
+        "month": budgets::month_key(mb.first),
+        "month_label": mb.first.format("%B %Y").to_string(),
+        "is_current_month": mb.is_current,
+        "days_in_month": mb.days_in_month,
+        "days_left": mb.days_left,
+        "any": mb.any(),
+        "total": {
+            "available_cents": mb.total_available,
+            "spent_cents": mb.total_spent,
+            "left_cents": mb.total_left,
+            "pace_cents": total_pace,
+            "status": mb.total_status().as_str(),
+        },
+        "unbudgeted_cents": mb.unbudgeted_spent,
+        "items": mb.lines.iter().filter(|l| all || l.budgeted()).map(budget_line_json).collect::<Vec<_>>(),
+    })
+}
+
+/// Every spending category with its limit and this month's progress
+/// (`?month=YYYY-MM` for an earlier month).
+pub async fn budgets(_: AuthUser, State(state): State<AppState>, Query(q): Query<MonthQ>) -> ApiResult {
+    let today = state.today();
+    let current = month_start(today);
+    let first = q.month.as_deref().and_then(parse_month).filter(|d| *d <= current).unwrap_or(current);
+    let mb = state.db.call(move |c| budgets::month_budgets(c, first, today)).await?;
+    ok(budgets_json(&mb, true))
+}
+
+#[derive(Deserialize)]
+pub struct BudgetEdit {
+    /// Dollars as typed (`"400"`, `"1,250.50"`); empty or null removes the limit.
+    limit: Option<String>,
+    #[serde(default)]
+    rollover: bool,
+}
+
+/// Set a category's monthly limit (from this month on) and rollover.
+pub async fn budget_save(_: AuthUser, State(state): State<AppState>, Path(id): Path<i64>, Json(e): Json<BudgetEdit>) -> ApiResult {
+    let limit = match e.limit.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        None => None,
+        Some(raw) => match money::parse(raw) {
+            Some(v) if v >= 0 => Some(v),
+            _ => return Err(ApiError::new(StatusCode::BAD_REQUEST, "Enter the limit as an amount, like 400.")),
+        },
+    };
+    let today = state.today();
+    let now = crate::db::now_rfc3339();
+    let kind: Option<String> =
+        state.db.call(move |c| Ok(c.query_row("SELECT kind FROM categories WHERE id = ?1", [id], |r| r.get(0)).optional()?)).await?;
+    match kind.as_deref() {
+        None => return Err(ApiError::not_found("category")),
+        Some("expense") => {}
+        Some(_) => return Err(ApiError::new(StatusCode::BAD_REQUEST, "Only spending categories can have a budget.")),
+    }
+    let mb = state
+        .db
+        .call(move |c| {
+            let before = budgets::month_budgets(c, today, today)?;
+            let cur = before.lines.iter().find(|l| l.category_id == id).map(|l| (l.limit, l.rollover));
+            if cur.map(|c| c.0) != Some(limit) {
+                budgets::set_limit(c, id, limit, today, &now)?;
+            }
+            budgets::set_rollover(c, id, e.rollover && limit.is_some(), today)?;
+            budgets::month_budgets(c, today, today)
+        })
+        .await?;
+    ok(budgets_json(&mb, true))
 }
 
 // ------------------------------------------------------------------ transactions

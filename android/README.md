@@ -1,11 +1,13 @@
 # Arthaśāstṛ for Android
 
 A native app for the Arthaśāstṛ server, in Kotlin and Jetpack Compose. It
-follows your phone's light or dark setting and has two home-screen widgets.
+follows your phone's light or dark setting and has three home-screen widgets.
 
 - **Home**: net worth, this month's spent / income / left, spending by
-  category (tap one to see its transactions), bills coming up, paychecks,
-  and earlier months.
+  category (tap one to see its transactions), budgets with what's left,
+  bills coming up, paychecks, and earlier months.
+- **Budgets** (from Home or Settings): set, change or remove a monthly limit
+  per category, start from the 3-month average, and turn on rollover.
 - **Activity**: every transaction grouped by day, with search; pull to
   refresh, and more load as you scroll.
 - **Transaction**: change the category (optionally as a rule for that
@@ -43,6 +45,9 @@ variables (see `app/build.gradle.kts`), or the debug key without them.
 Long-press the home screen → **Widgets** → **Arthaśāstṛ**:
 
 - **Net worth and this month**: net worth, spent, income, left.
+- **Budgets**: what's left in total and in each budget, most used first, with
+  bars that turn amber when spending runs ahead of the month and red when
+  over. Make it taller to see more budgets; tap it to edit them.
 - **Recent transactions**: the latest five; tap one to open it.
 
 They refresh about every 30 minutes, whenever you open the app, and after

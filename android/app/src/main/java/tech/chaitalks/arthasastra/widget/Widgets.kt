@@ -6,6 +6,8 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.os.Build
 import android.net.Uri
 import android.view.View
 import android.widget.RemoteViews
@@ -37,6 +39,18 @@ class RecentWidget : AppWidgetProvider() {
     }
 }
 
+/** What's left in each budget this month, most used first. */
+class BudgetWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        Widgets.update(context, goAsync())
+    }
+
+    /** Resizing changes how many budgets fit. */
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) {
+        Widgets.update(context, goAsync())
+    }
+}
+
 /**
  * Fetches `/api/v1/widget` and redraws every placed widget. The last good
  * response is cached, so a widget keeps showing numbers while the phone is
@@ -55,7 +69,8 @@ object Widgets {
         val manager = AppWidgetManager.getInstance(app)
         val snapIds = manager.getAppWidgetIds(ComponentName(app, SnapshotWidget::class.java))
         val recentIds = manager.getAppWidgetIds(ComponentName(app, RecentWidget::class.java))
-        if (snapIds.isEmpty() && recentIds.isEmpty()) {
+        val budgetIds = manager.getAppWidgetIds(ComponentName(app, BudgetWidget::class.java))
+        if (snapIds.isEmpty() && recentIds.isEmpty() && budgetIds.isEmpty()) {
             pending?.finish()
             return
         }
@@ -79,6 +94,10 @@ object Widgets {
                 }
                 snapIds.forEach { manager.updateAppWidget(it, snapshotViews(app, data, status)) }
                 recentIds.forEach { manager.updateAppWidget(it, recentViews(app, data, status)) }
+                budgetIds.forEach { id ->
+                    val rows = budgetRowsFor(manager.getAppWidgetOptions(id))
+                    manager.updateAppWidget(id, budgetViews(app, data, status, rows))
+                }
             } finally {
                 pending?.finish()
             }
@@ -153,7 +172,65 @@ object Widgets {
         return v
     }
 
+    private val BUDGET_ROWS = listOf(
+        intArrayOf(R.id.brow1, R.id.brow1_dot, R.id.brow1_name, R.id.brow1_left, R.id.brow1_bar),
+        intArrayOf(R.id.brow2, R.id.brow2_dot, R.id.brow2_name, R.id.brow2_left, R.id.brow2_bar),
+        intArrayOf(R.id.brow3, R.id.brow3_dot, R.id.brow3_name, R.id.brow3_left, R.id.brow3_bar),
+        intArrayOf(R.id.brow4, R.id.brow4_dot, R.id.brow4_name, R.id.brow4_left, R.id.brow4_bar),
+        intArrayOf(R.id.brow5, R.id.brow5_dot, R.id.brow5_name, R.id.brow5_left, R.id.brow5_bar),
+        intArrayOf(R.id.brow6, R.id.brow6_dot, R.id.brow6_name, R.id.brow6_left, R.id.brow6_bar),
+    )
+
+    /** How many budget rows fit the widget's current height (portrait). */
+    private fun budgetRowsFor(options: android.os.Bundle?): Int {
+        val h = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) ?: 0
+        if (h <= 0) return BUDGET_ROWS.size
+        return ((h - 84) / 36).coerceIn(1, BUDGET_ROWS.size)
+    }
+
+    private fun statusColor(status: String): Int = when (status) {
+        "over" -> NEG
+        "ahead" -> WARN
+        else -> POS
+    }
+
+    private fun budgetViews(context: Context, data: WidgetData?, status: String?, maxRows: Int): RemoteViews {
+        val v = RemoteViews(context.packageName, R.layout.widget_budgets)
+        v.setOnClickPendingIntent(R.id.widget_root, openApp(context, "/budgets"))
+        val b = data?.budgets
+        val items = b?.items.orEmpty()
+        if (b == null || !b.any) {
+            v.setTextViewText(R.id.total_left, "")
+            v.setTextViewText(R.id.subtitle, data?.monthLabel?.let { "$it so far" } ?: "This month")
+        } else {
+            v.setTextViewText(R.id.total_left, Money.leftOrOver(b.totalLeft))
+            v.setTextColor(R.id.total_left, if (b.totalLeft < 0) NEG else TEXT)
+            val days = if (b.daysLeft > 0) " · ${b.daysLeft} ${if (b.daysLeft == 1) "day" else "days"} left" else ""
+            v.setTextViewText(R.id.subtitle, "${Money.whole(b.totalSpent)} of ${Money.whole(b.totalAvailable)}$days")
+        }
+        BUDGET_ROWS.forEachIndexed { i, (row, dot, name, left, bar) ->
+            val line = items.getOrNull(i)
+            if (line == null || i >= maxRows) {
+                v.setViewVisibility(row, View.GONE)
+            } else {
+                v.setViewVisibility(row, View.VISIBLE)
+                v.setTextColor(dot, parseColor(line.color))
+                v.setTextViewText(name, line.name)
+                v.setTextViewText(left, Money.leftOrOver(line.left))
+                v.setTextColor(left, when (line.status) { "over" -> NEG; "ahead" -> WARN; else -> TEXT })
+                v.setProgressBar(bar, 100, line.usedPct.coerceIn(0, 100), false)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    v.setColorStateList(bar, "setProgressTintList", ColorStateList.valueOf(statusColor(line.status)))
+                }
+            }
+        }
+        v.setViewVisibility(R.id.empty, if (data != null && (b == null || !b.any)) View.VISIBLE else View.GONE)
+        v.setTextViewText(R.id.footer, footer(data, status))
+        return v
+    }
+
     private val TEXT = 0xFFFFFFFF.toInt()
+    private val WARN = 0xFFFFD400.toInt()
     private val POS = 0xFF00BA7C.toInt()
     private val NEG = 0xFFF4212E.toInt()
 
@@ -164,6 +241,7 @@ object Widgets {
         .put("income_cents", d.income)
         .put("left_cents", d.left)
         .put("as_of", d.asOf)
+        .apply { d.budgets?.let { put("budgets", JSONObject(it.json)) } }
         .put("recent", org.json.JSONArray(d.recent.map {
             JSONObject().put("id", it.id).put("date", it.date).put("name", it.name).put("category", it.category)
                 .put("color", it.color).put("amount_cents", it.amount).put("pending", it.pending)
