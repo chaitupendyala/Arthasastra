@@ -539,10 +539,22 @@ struct SplitSummary {
     saved: bool,
     my_share: String,
     total: String,
-    on_splitwise: bool,
+    /// Everyone's amount, to copy into Splitwise.
+    owed: Vec<OwedRow>,
+    share_text: String,
     /// The charge changed after the split was saved (e.g. a tip posted).
     mismatch: Option<String>,
     has_receipt: bool,
+}
+
+struct OwedRow {
+    id: String,
+    name: String,
+    amount: String,
+    /// What gets copied: a plain number, as Splitwise wants it.
+    plain: String,
+    me: bool,
+    done: bool,
 }
 
 pub async fn transaction_page(_: AuthUser, State(state): State<AppState>, headers: HeaderMap, Path(id): Path<i64>) -> WebResult {
@@ -582,11 +594,25 @@ pub async fn transaction_page(_: AuthUser, State(state): State<AppState>, header
         .await?;
     let (Some(r), categories, split) = row else { return Ok(not_found()) };
     let charge = r.1;
+    let title = r.7.clone().unwrap_or_else(|| r.0.clone());
+    let date_label = day_label(&r.2, state.today());
     let split = split.map(|s| SplitSummary {
         saved: s.saved_at.is_some(),
         my_share: s.my_share.map(money::fmt).unwrap_or_default(),
         total: s.total.map(money::fmt).unwrap_or_default(),
-        on_splitwise: s.splitwise_expense_id.is_some(),
+        owed: s
+            .breakdown
+            .iter()
+            .map(|o| OwedRow {
+                id: o.id.clone(),
+                name: if o.id == crate::split::ME { "You".into() } else { o.name.clone() },
+                amount: money::fmt(o.cents),
+                plain: money::fmt(o.cents).replace(['$', ','], ""),
+                me: o.id == crate::split::ME,
+                done: o.done,
+            })
+            .collect(),
+        share_text: crate::split::share_text(&title, &date_label, s.total.unwrap_or(0), &s.breakdown),
         mismatch: s.total.filter(|t| *t != charge).map(|t| {
             format!("Your card was charged {} but the split covers {}. Update the split to match.", money::fmt(charge), money::fmt(t))
         }),

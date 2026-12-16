@@ -4,41 +4,14 @@
 
 mod common;
 
-use axum::routing::{get, post};
-use axum::{Json, Router};
 use chrono::Duration;
 use common::*;
 use serde_json::{json, Value};
 
-/// Splitwise with a few friends; expenses are accepted and forgotten.
-async fn demo_splitwise() -> String {
-    let router = Router::new()
-        .route("/get_current_user", get(|| async { Json(json!({"user": {"id": 1, "first_name": "Demo", "last_name": "User"}})) }))
-        .route(
-            "/get_friends",
-            get(|| async {
-                Json(json!({"friends": [
-                    {"id": 11, "first_name": "Ananya", "last_name": "Rao", "email": "ananya@example.com"},
-                    {"id": 12, "first_name": "Marcus", "last_name": "Lee", "email": "marcus@example.com"},
-                    {"id": 13, "first_name": "Priya", "last_name": "S", "email": "priya@example.com"},
-                    {"id": 14, "first_name": "Sam", "last_name": "Ortiz", "email": "sam@example.com"}
-                ]}))
-            }),
-        )
-        .route("/create_expense", post(|| async { Json(json!({"expenses": [{"id": 501}], "errors": {}})) }))
-        .route("/update_expense/{id}", post(|| async { Json(json!({"expenses": [{"id": 501}], "errors": {}})) }))
-        .route("/delete_expense/{id}", post(|| async { Json(json!({"success": true})) }));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    format!("http://{addr}")
-}
-
 #[tokio::test]
 #[ignore]
 async fn demo_server() {
-    let splitwise = demo_splitwise().await;
-    let h = start(&[("SPLITWISE_API_KEY", "demo"), ("SPLITWISE_BASE_URL", &splitwise)]).await;
+    let h = start(&[]).await;
     h.sign_up().await;
     let today = h.state.today();
     let d = |n: i64| (today - Duration::days(n)).to_string();
@@ -106,6 +79,19 @@ async fn demo_server() {
         .collect();
     let form: Vec<(&str, &str)> = budgets.iter().map(|(k, v)| (k.as_str(), *v)).collect();
     h.post_form("/budgets", &form).await;
+
+    // People you've split bills with before, for suggestions.
+    h.state
+        .db
+        .with(|c| {
+            for (name, times) in [("Ananya Rao", 5), ("Marcus Lee", 3), ("Priya S", 2), ("Sam Ortiz", 1)] {
+                for _ in 0..times {
+                    arthasastr::split::remember(c, name, "2026-01-01T00:00:00Z")?;
+                }
+            }
+            Ok(())
+        })
+        .unwrap();
 
     println!("DEMO_URL={}", h.base);
     std::fs::write("/tmp/demo_url", &h.base).unwrap();

@@ -1,5 +1,16 @@
 package tech.chaitalks.arthasastra.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,7 +50,9 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import tech.chaitalks.arthasastra.data.Category
 import tech.chaitalks.arthasastra.data.Dates
+import tech.chaitalks.arthasastra.data.Breakdown
 import tech.chaitalks.arthasastra.data.Money
+import tech.chaitalks.arthasastra.data.Owed
 import tech.chaitalks.arthasastra.data.TxnDetail
 
 @Composable
@@ -183,25 +196,23 @@ private fun SplitCard(t: TxnDetail, onOpen: () -> Unit) {
             .fillMaxWidth()
             .clip(shape)
             .border(1.dp, c.fieldLine, shape)
-            .clickable(onClick = onOpen)
+            .then(if (s?.saved == true) Modifier else Modifier.clickable(onClick = onOpen))
             .padding(14.dp),
     ) {
         when {
             s != null && s.saved -> {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Your share ${Money.fmt(s.myShare ?: 0L)}", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.weight(1f))
-                    Text("Edit", color = c.accent)
+                    TextButton(onClick = onOpen) { Text("Edit") }
                 }
-                Text(
-                    "of ${Money.fmt(s.total ?: 0L)}" + (if (s.onSplitwise) " · on Splitwise" else "") + ". Only your share counts toward budgets.",
-                    color = c.muted, fontSize = 14.sp,
-                )
+                Text("of ${Money.fmt(s.total ?: 0L)}. Only your share counts toward budgets.", color = c.muted, fontSize = 14.sp)
                 if (s.total != null && s.total != t.amount) {
                     Text(
                         "Your card was charged ${Money.fmt(t.amount)} but the split covers ${Money.fmt(s.total)}. Update the split to match.",
                         color = c.warn, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp),
                     )
                 }
+                s.breakdown?.let { ForSplitwise(t.id, s.total ?: 0L, it) }
             }
             s != null -> {
                 Text("Split not saved yet", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.text)
@@ -212,8 +223,74 @@ private fun SplitCard(t: TxnDetail, onOpen: () -> Unit) {
                     Text("Paid for others?", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = c.text, modifier = Modifier.weight(1f))
                     Text("Split bill", color = c.accent, fontWeight = FontWeight.Bold)
                 }
-                Text("Upload the bill and pick who had what. Only your share counts; the rest goes to Splitwise.", color = c.muted, fontSize = 14.sp)
+                Text("Upload the bill and pick who had what. Only your share counts, and you get everyone's amount to copy into Splitwise.", color = c.muted, fontSize = 14.sp)
             }
         }
+    }
+}
+
+private const val SPLITWISE_PACKAGE = "com.Splitwise.SplitwiseMobile"
+
+/**
+ * Everyone's amount with a Copy button each, ready for a Splitwise expense
+ * split "by exact amounts". Copying someone's amount ticks them off.
+ */
+@Composable
+private fun ForSplitwise(txnId: Long, total: Long, initial: Breakdown) {
+    val c = LocalArtha.current
+    val model = LocalModel.current
+    val snackbar = LocalSnackbar.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var b by remember(initial) { mutableStateOf(initial) }
+
+    fun copy(label: String, text: String) {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        // Android 13+ shows its own "Copied" confirmation.
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) scope.launch { snackbar.showSnackbar("Copied $text") }
+    }
+
+    fun tick(o: Owed, done: Boolean) {
+        b = b.copy(people = b.people.map { if (it.id == o.id) it.copy(done = done) else it })
+        scope.launch {
+            try {
+                b = model.api.splitDone(txnId, o.id, done)
+            } catch (e: Exception) {
+                snackbar.showSnackbar(model.messageFor(e))
+            }
+        }
+    }
+
+    Spacer(Modifier.height(12.dp))
+    Text("For Splitwise", fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, color = c.text)
+    Text("Add an expense of ${Money.fmt(total)} split by exact amounts, and copy each amount in.", color = c.muted, fontSize = 13.sp)
+    b.people.forEach { o ->
+        Row(Modifier.fillMaxWidth().heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (o.me) Spacer(Modifier.width(48.dp)) else Checkbox(checked = o.done, onCheckedChange = { tick(o, it) })
+            Text(
+                if (o.me) "You" else o.name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                color = if (o.done) c.muted else c.text,
+                textDecoration = if (o.done) TextDecoration.LineThrough else null,
+                modifier = Modifier.weight(1f),
+            )
+            Text(Money.fmt(o.cents), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = if (o.done) c.muted else c.text)
+            TextButton(onClick = {
+                copy(o.name, o.amount)
+                if (!o.me && !o.done) tick(o, true)
+            }) { Text("Copy") }
+        }
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick = {
+            val launch = context.packageManager.getLaunchIntentForPackage(SPLITWISE_PACKAGE)
+                ?: Intent(Intent.ACTION_VIEW, Uri.parse("https://secure.splitwise.com/#/all"))
+            runCatching { context.startActivity(launch) }
+        }) { Text("Open Splitwise") }
+        OutlinedButton(onClick = {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, b.shareText)
+            runCatching { context.startActivity(Intent.createChooser(send, "Share the split")) }
+        }) { Text("Share") }
+        TextButton(onClick = { copy("Split", b.shareText) }) { Text("Copy all") }
     }
 }

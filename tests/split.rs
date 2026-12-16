@@ -1,75 +1,11 @@
-//! Splitting a bill: upload, read, share, save to Splitwise, and the budget
-//! counting only your share. Runs against fake Splitwise and Plaid servers.
+//! Splitting a bill: upload, read, share, save, the budget counting only
+//! your share, and each person's amount ready to copy into Splitwise.
 
 mod common;
 
-use std::sync::Arc;
-
-use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::routing::{get, post};
-use axum::{Json, Router};
 use common::*;
 use rusqlite::params;
 use serde_json::{json, Value};
-
-#[derive(Default)]
-struct FakeSplitwise {
-    created: Vec<Value>,
-    updated: Vec<(i64, Value)>,
-    deleted: Vec<i64>,
-    fail_create: bool,
-}
-
-async fn fake_splitwise() -> (String, Shared<FakeSplitwise>) {
-    let s: Shared<FakeSplitwise> = Arc::default();
-    fn authed(h: &HeaderMap) {
-        assert_eq!(h.get("authorization").unwrap(), "Bearer sw-key");
-    }
-    async fn me(h: HeaderMap) -> Json<Value> {
-        authed(&h);
-        Json(json!({"user": {"id": 100, "first_name": "Chai", "last_name": "P", "email": "me@x.io"}}))
-    }
-    async fn friends(h: HeaderMap) -> Json<Value> {
-        authed(&h);
-        Json(json!({"friends": [
-            {"id": 202, "first_name": "Priya", "last_name": null, "email": "priya@x.io", "picture": {"medium": null}},
-            {"id": 201, "first_name": "Ravi", "last_name": "K", "email": "ravi@x.io"}
-        ]}))
-    }
-    async fn create(State(s): State<Shared<FakeSplitwise>>, h: HeaderMap, Json(b): Json<Value>) -> Json<Value> {
-        authed(&h);
-        let mut st = s.lock().unwrap();
-        if st.fail_create {
-            return Json(json!({"expenses": [], "errors": {"base": ["Shares don't add up"]}}));
-        }
-        st.created.push(b);
-        Json(json!({"expenses": [{"id": 9000 + st.created.len() as i64}], "errors": {}}))
-    }
-    async fn update(State(s): State<Shared<FakeSplitwise>>, Path(id): Path<i64>, Json(b): Json<Value>) -> (StatusCode, Json<Value>) {
-        let mut st = s.lock().unwrap();
-        if st.deleted.contains(&id) {
-            return (StatusCode::NOT_FOUND, Json(json!({"errors": {"base": ["Not found"]}})));
-        }
-        st.updated.push((id, b));
-        (StatusCode::OK, Json(json!({"expenses": [{"id": id}], "errors": {}})))
-    }
-    async fn delete(State(s): State<Shared<FakeSplitwise>>, Path(id): Path<i64>) -> Json<Value> {
-        s.lock().unwrap().deleted.push(id);
-        Json(json!({"success": true}))
-    }
-    let router = Router::new()
-        .route("/get_current_user", get(me))
-        .route("/get_friends", get(friends))
-        .route("/create_expense", post(create))
-        .route("/update_expense/{id}", post(update))
-        .route("/delete_expense/{id}", post(delete))
-        .with_state(s.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    (format!("http://{addr}"), s)
-}
 
 /// A one-page PDF with these lines of text (what an emailed receipt is).
 fn pdf(lines: &[&str]) -> Vec<u8> {
@@ -148,8 +84,7 @@ async fn split_a_dinner_with_friends() {
         eprintln!("skipping: pdftotext is not installed");
         return;
     }
-    let (sw_url, sw) = fake_splitwise().await;
-    let h = start(&[("SPLITWISE_API_KEY", "sw-key"), ("SPLITWISE_BASE_URL", &sw_url)]).await;
+    let h = start(&[]).await;
     h.sign_up().await;
     let id = seed_dinner(&h, 6500);
     let api = format!("/api/v1/transactions/{id}");
@@ -159,13 +94,13 @@ async fn split_a_dinner_with_friends() {
     assert!(h.get_ok(&format!("/transactions/{id}")).await.contains("Upload bill and split"));
     assert!(h.get_ok(&format!("/transactions/{id}/split")).await.contains("/static/split.js"));
 
-    // ---- a fresh split: just you, and your Splitwise friends to pick from
+    // ---- a fresh split: just you
     let v = json_of(h.get(&format!("{api}/split")).await, 200).await;
-    assert_eq!(v["sheet"]["people"], json!([{"id": "me", "name": "You", "splitwise_id": 100}]));
-    assert_eq!(v["splitwise"]["friends"][0]["name"], "Priya", "sorted by name");
-    assert_eq!(v["splitwise"]["friends"][1]["name"], "Ravi K");
+    assert_eq!(v["sheet"]["people"], json!([{"id": "me", "name": "You"}]));
     assert_eq!(v["sheet"]["description"], "Taj Palace");
     assert!(v["receipt"].is_null());
+    // Nobody to suggest yet.
+    assert_eq!(json_of(h.get("/api/v1/people?q=r").await, 200).await["people"], json!([]));
 
     // ---- upload: not a bill, then the bill as a PDF
     let r = h.client.post(h.url(&format!("{api}/receipt"))).header("origin", &h.base).header("content-type", "text/html").body("<html>").send().await.unwrap();
@@ -198,84 +133,78 @@ async fn split_a_dinner_with_friends() {
 
     // ---- who had what: paneer you; naan you and Ravi; biryani Ravi and Priya
     let mut sheet = v["sheet"].clone();
-    sheet["people"].as_array_mut().unwrap().extend([json!({"id": "201", "name": "Ravi K", "splitwise_id": 201}), json!({"id": "202", "name": "Priya", "splitwise_id": 202})]);
+    sheet["people"].as_array_mut().unwrap().extend([json!({"id": "p1", "name": "Ravi  K "}), json!({"id": "p2", "name": "Priya"})]);
     sheet["lines"][0]["shares"] = json!({"me": 1});
-    sheet["lines"][1]["shares"] = json!({"me": 1, "201": 1});
+    sheet["lines"][1]["shares"] = json!({"me": 1, "p1": 1});
     let d = json_of(h.post_json(&format!("{api}/split/draft"), json!({"sheet": sheet})).await, 200).await;
     assert!(d["computed"]["problems"][0].as_str().unwrap().contains("Chicken Biryani"), "{}", d["computed"]["problems"]);
+    assert_eq!(d["sheet"]["people"][1]["name"], "Ravi K", "names are tidied");
     let r = h.post_json(&format!("{api}/split"), json!({"sheet": sheet})).await;
     assert_eq!(r.status(), 400, "can't save with an item nobody had");
+    assert_eq!(json_of(h.get("/api/v1/people").await, 200).await["people"], json!([]), "drafts don't add people");
 
-    sheet["lines"][2]["shares"] = json!({"201": 1, "202": 1});
+    sheet["lines"][2]["shares"] = json!({"p1": 1, "p2": 1});
     let d = json_of(h.post_json(&format!("{api}/split/draft"), json!({"sheet": sheet})).await, 200).await;
     // Items: you 25, Ravi 15, Priya 10. Tax and tip (15) follow that: 7.50 / 4.50 / 3.00.
     let totals: Vec<i64> = d["computed"]["people"].as_array().unwrap().iter().map(|p| p["total"].as_i64().unwrap()).collect();
     assert_eq!(totals, vec![3250, 1950, 1300]);
     assert_eq!(d["computed"]["my_share"], 3250);
 
-    // A stranger can't be put on the bill.
-    let mut bad = sheet.clone();
-    bad["people"].as_array_mut().unwrap().push(json!({"id": "999", "name": "Mallory", "splitwise_id": 999}));
-    assert_eq!(h.post_json(&format!("{api}/split/draft"), json!({"sheet": bad})).await.status(), 400);
-
-    // ---- Splitwise refuses: nothing is saved
-    sw.lock().unwrap().fail_create = true;
-    let r = h.post_json(&format!("{api}/split"), json!({"sheet": sheet})).await;
-    assert_eq!(r.status(), 502);
-    assert!(r.text().await.unwrap().contains("Shares don't add up"));
-    assert_eq!(food_spent(&h), 6500);
-    sw.lock().unwrap().fail_create = false;
-
     // ---- save
     let v = json_of(h.post_json(&format!("{api}/split"), json!({"sheet": sheet})).await, 200).await;
     assert_eq!(v["saved"]["my_share_cents"], 3250);
-    assert_eq!(v["saved"]["splitwise_expense_id"], 9001);
     assert_eq!(v["saved"]["unsaved_changes"], false);
-    {
-        let s = sw.lock().unwrap();
-        let b = &s.created[0];
-        assert_eq!(b["cost"], "65.00");
-        assert_eq!(b["description"], "Taj Palace");
-        assert_eq!(b["currency_code"], "USD");
-        assert_eq!(b["group_id"], 0);
-        assert_eq!((b["users__0__user_id"].clone(), b["users__0__paid_share"].clone(), b["users__0__owed_share"].clone()), (json!(100), json!("65.00"), json!("32.50")));
-        assert_eq!((b["users__1__user_id"].clone(), b["users__1__paid_share"].clone(), b["users__1__owed_share"].clone()), (json!(201), json!("0.00"), json!("19.50")));
-        assert_eq!((b["users__2__user_id"].clone(), b["users__2__owed_share"].clone()), (json!(202), json!("13.00")));
-    }
+    let b = &v["saved"]["breakdown"];
+    let rows: Vec<(String, String, bool)> = b["people"].as_array().unwrap().iter().map(|p| (p["name"].as_str().unwrap().into(), p["amount"].as_str().unwrap().into(), p["done"].as_bool().unwrap())).collect();
+    assert_eq!(rows, vec![("You".into(), "32.50".into(), false), ("Ravi K".into(), "19.50".into(), false), ("Priya".into(), "13.00".into(), false)]);
+    assert_eq!(b["share_text"], "Taj Palace · Today · $65.00 total\nMe: $32.50\nRavi K: $19.50\nPriya: $13.00");
+
     // Only your share counts now: budgets, home page, activity, the transaction.
     assert_eq!(food_spent(&h), 3250);
     let summary: Value = h.get("/api/v1/summary").await.json().await.unwrap();
     assert_eq!(summary["spent_cents"], 3250);
     assert!(h.get_ok("/transactions").await.contains("Your share $32.50"));
     let page = h.get_ok(&format!("/transactions/{id}")).await;
-    assert!(page.contains("Your share $32.50") && page.contains("on Splitwise"), "{page}");
+    assert!(page.contains("Your share $32.50") && page.contains("data-copy=\"19.50\"") && page.contains("Open Splitwise"), "{page}");
     let t: Value = h.get(&api).await.json().await.unwrap();
-    assert_eq!(t["split"], json!({"my_share_cents": 3250, "total_cents": 6500, "on_splitwise": true}));
+    assert_eq!(t["split"]["my_share_cents"], 3250);
+    assert_eq!(t["split"]["breakdown"]["people"][2]["amount"], "13.00");
     let list: Value = h.get("/api/v1/transactions").await.json().await.unwrap();
     assert_eq!(list["items"][0]["my_share_cents"], 3250);
 
-    // ---- edit: Priya's biryani was actually all Ravi's; the same expense is updated
-    sheet["lines"][2]["shares"] = json!({"201": 1});
-    sheet["people"].as_array_mut().unwrap().pop();
+    // ---- people are remembered for next time, most used first
+    let people = json_of(h.get("/api/v1/people?q=ra").await, 200).await;
+    assert_eq!(people["people"][0]["name"], "Ravi K");
+    assert_eq!(people["people"][0]["uses"], 1);
+
+    // ---- tick Ravi off as entered in Splitwise; the tick survives a re-save that doesn't change his amount
+    let r = json_of(h.post_json(&format!("{api}/split/done"), json!({"person": "p1", "done": true})).await, 200).await;
+    assert_eq!(r["people"][1]["done"], true);
+    let v = json_of(h.get(&format!("{api}/split")).await, 200).await;
+    assert_eq!(v["saved"]["unsaved_changes"], false, "ticking isn't an edit");
+    assert!(h.get_ok(&format!("/transactions/{id}")).await.contains("checked"));
+
+    // ---- edit: Priya's half of the biryani was a second naan for Ravi... Priya pays nothing
+    sheet["lines"][2]["shares"] = json!({"p1": 1});
     let v = json_of(h.post_json(&format!("{api}/split"), json!({"sheet": sheet})).await, 200).await;
-    assert_eq!(v["saved"]["splitwise_expense_id"], 9001);
-    {
-        let s = sw.lock().unwrap();
-        assert_eq!(s.created.len(), 1);
-        assert_eq!(s.updated[0].0, 9001);
-        assert_eq!(s.updated[0].1["users__1__owed_share"], "32.50");
-        assert!(s.updated[0].1.get("users__2__user_id").is_none());
-    }
+    let names: Vec<&str> = v["saved"]["breakdown"]["people"].as_array().unwrap().iter().map(|p| p["name"].as_str().unwrap()).collect();
+    assert_eq!(names, vec!["You", "Ravi K"], "people with nothing to pay are left out");
+    assert_eq!(v["saved"]["breakdown"]["people"][1]["done"], false, "Ravi's amount changed, so he needs entering again");
+    assert_eq!(json_of(h.get("/api/v1/people?q=ravi").await, 200).await["people"][0]["uses"], 2);
+
+    // Forget a suggestion.
+    let pid = json_of(h.get("/api/v1/people?q=pri").await, 200).await["people"][0]["id"].as_i64().unwrap();
+    assert_eq!(h.client.delete(h.url(&format!("/api/v1/people/{pid}"))).header("origin", &h.base).send().await.unwrap().status(), 200);
+    assert_eq!(json_of(h.get("/api/v1/people?q=pri").await, 200).await["people"], json!([]));
 
     // ---- a split the charge no longer matches (the tip posted later) is flagged
     h.state.db.with(move |c| Ok(c.execute("UPDATE transactions SET amount_cents = 7000 WHERE id = ?1", [id])?)).unwrap();
     assert!(h.get_ok(&format!("/transactions/{id}")).await.contains("Update the split to match"));
     h.state.db.with(move |c| Ok(c.execute("UPDATE transactions SET amount_cents = 6500 WHERE id = ?1", [id])?)).unwrap();
 
-    // ---- remove: the full charge counts again and the expense is deleted
+    // ---- remove: the full charge counts again
     let r = h.client.delete(h.url(&format!("{api}/split"))).header("origin", &h.base).send().await.unwrap();
     assert_eq!(r.status(), 200);
-    assert_eq!(sw.lock().unwrap().deleted, vec![9001]);
     assert_eq!(food_spent(&h), 6500);
     assert_eq!(h.query_i64("SELECT count(*) FROM splits"), 0);
 
@@ -310,14 +239,11 @@ async fn reads_a_photo_on_the_pi() {
     assert_eq!(lines[5]["kind"], "tax");
     assert_eq!(v["matches_charge"], true);
     assert!(v["notes"].as_array().unwrap().is_empty(), "{}", v["notes"]);
-    // Without Splitwise you can still split, but only with yourself.
-    assert!(v["splitwise"]["error"].as_str().unwrap().contains("SPLITWISE_API_KEY"));
 }
 
 #[tokio::test]
 async fn a_split_survives_the_charge_posting() {
-    let (sw_url, _sw) = fake_splitwise().await;
-    let h = start(&[("SPLITWISE_API_KEY", "sw-key"), ("SPLITWISE_BASE_URL", &sw_url)]).await;
+    let h = start(&[]).await;
     h.sign_up().await;
     let today = h.state.today().to_string();
     let food = ("FOOD_AND_DRINK", "FOOD_AND_DRINK_RESTAURANT");
@@ -328,8 +254,8 @@ async fn a_split_survives_the_charge_posting() {
 
     let sheet = json!({
         "description": "Pizza",
-        "people": [{"id": "me", "name": "You"}, {"id": "201", "name": "Ravi K", "splitwise_id": 201}],
-        "lines": [{"kind": "item", "name": "Large pie", "cents": 4000, "shares": {"me": 1, "201": 1}}]
+        "people": [{"id": "me", "name": "You"}, {"id": "r", "name": "Ravi K"}],
+        "lines": [{"kind": "item", "name": "Large pie", "cents": 4000, "shares": {"me": 1, "r": 1}}]
     });
     let r = h.post_json(&format!("/api/v1/transactions/{pending_id}/split"), json!({"sheet": sheet})).await;
     json_of(r, 200).await;

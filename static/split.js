@@ -1,5 +1,5 @@
 // Split a bill: upload it, read it into lines, share each line between you
-// and Splitwise friends, save. Every number comes from the server
+// and the people you name, save. Every number comes from the server
 // (/api/v1/transactions/{id}/split*), so the website and the Android app
 // always agree to the cent.
 (function () {
@@ -17,8 +17,9 @@
     status: '',
     statusBad: false,
     busy: false,
-    picking: false,
-    filter: '',
+    typed: '',
+    suggestions: [],
+    suggestSeq: 0,
     seq: 0,
     timer: null
   };
@@ -118,8 +119,8 @@
     render();
   }
 
-  function load(refresh) {
-    return api('GET', '/split' + (refresh ? '?refresh=1' : '')).then(take).catch(function (e) {
+  function load() {
+    return api('GET', '/split').then(take).catch(function (e) {
       root.textContent = '';
       root.appendChild(h('div', { class: 'card' }, [h('p', { class: 'error', text: e.message })]));
     });
@@ -194,9 +195,7 @@
   }
 
   function removeSplit() {
-    var sw = st.data.saved && st.data.saved.splitwise_expense_id;
-    var msg = 'Remove this split? The full charge will count toward your budget again' +
-      (sw ? ', and the expense will be deleted from Splitwise.' : '.');
+    var msg = 'Remove this split? The full charge will count toward your budget again. (Anything you entered in Splitwise stays there.)';
     if (!window.confirm(msg)) return;
     st.busy = true;
     render();
@@ -211,10 +210,51 @@
 
   // ------------------------------------------------------------ edits
 
-  function addPerson(f) {
-    people().push({ id: String(f.id), name: f.name, splitwise_id: f.id });
+  function key(name) { return String(name).trim().replace(/\s+/g, ' ').toLowerCase(); }
+
+  function onSheet(name) {
+    return people().some(function (p) { return p.id !== 'me' && key(p.name) === key(name); });
+  }
+
+  // Anyone can be added by name; ids only need to be unique on this sheet.
+  function addPerson(name) {
+    name = String(name || '').trim().replace(/\s+/g, ' ');
+    if (!name || onSheet(name)) return;
+    if (key(name) === 'me' || key(name) === 'you') { status('You are already on the bill.', true); return; }
+    people().push({ id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: name });
+    st.typed = '';
     render();
     changed(true);
+    var input = document.getElementById('person-input');
+    if (input) input.focus();
+  }
+
+  // Names you've split with before, as you type (most used first).
+  function suggest(q) {
+    var mine = ++st.suggestSeq;
+    fetch('/api/v1/people?limit=8&q=' + encodeURIComponent(q), { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : { people: [] }; })
+      .then(function (r) {
+        if (mine !== st.suggestSeq) return;
+        st.suggestions = r.people.filter(function (p) { return !onSheet(p.name); });
+        drawSuggestions();
+      }).catch(function () {});
+  }
+
+  function forget(p) {
+    fetch('/api/v1/people/' + p.id, { method: 'DELETE', credentials: 'same-origin' }).then(function () { suggest(st.typed); });
+  }
+
+  // Chrome on Android can open the phone's contacts; other browsers can't.
+  function fromContacts() {
+    navigator.contacts.select(['name'], { multiple: true }).then(function (list) {
+      (list || []).forEach(function (c) {
+        var n = c.name && c.name[0];
+        if (n && !onSheet(n)) people().push({ id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: n });
+      });
+      render();
+      changed(true);
+    }).catch(function () {});
   }
 
   function removePerson(pid) {
@@ -307,9 +347,8 @@
     root.textContent = '';
 
     root.appendChild(billCard(d));
-    if (d.splitwise.error) root.appendChild(h('div', { class: 'note warn' }, [d.splitwise.error]));
     st.notes.forEach(function (n) { root.appendChild(h('div', { class: 'note' }, [n])); });
-    root.appendChild(peopleCard(d));
+    root.appendChild(peopleCard());
     root.appendChild(gridCard());
     root.appendChild(h('div', { id: 'split-foot' }));
     numbers();
@@ -346,56 +385,65 @@
     return h('section', { class: 'card detail' }, kids);
   }
 
-  function peopleCard(d) {
+  function peopleCard() {
     var chips = people().map(function (p) {
       return h('span', { class: 'chip' + (p.id === 'me' ? ' me' : '') }, [
         p.id === 'me' ? 'You' : p.name,
         p.id === 'me' ? null : h('button', { type: 'button', class: 'chip-x', 'aria-label': 'Remove ' + p.name, onclick: function () { removePerson(p.id); } }, ['×'])
       ]);
     });
-    var canAdd = d.splitwise.configured && !d.splitwise.error;
-    var kids = [
+    var input = h('input', {
+      type: 'text', id: 'person-input', placeholder: 'Type a name', value: st.typed,
+      autocomplete: 'off', autocapitalize: 'words', enterkeyhint: 'done'
+    });
+    input.addEventListener('input', function () { st.typed = input.value; suggest(input.value); });
+    input.addEventListener('focus', function () { suggest(input.value); });
+    input.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      var exact = st.suggestions.filter(function (p) { return key(p.name) === key(input.value); })[0];
+      var first = st.suggestions[0];
+      // Enter takes the exact match, else the only suggestion, else what you typed.
+      addPerson(exact ? exact.name : (input.value.trim() && st.suggestions.length === 1 ? first.name : input.value));
+    });
+    var hasContacts = 'contacts' in navigator && navigator.contacts && navigator.contacts.select;
+    return h('section', { class: 'card' }, [
       h('div', { class: 'card-head' }, [
         h('h2', {}, ['Who was there']),
-        canAdd ? h('button', { type: 'button', class: 'small-btn', onclick: function () { st.picking = !st.picking; st.filter = ''; render(); } }, [st.picking ? 'Done' : 'Add people']) : null
+        hasContacts ? h('button', { type: 'button', class: 'small-btn', onclick: fromContacts }, ['From contacts']) : null
       ]),
-      h('div', { class: 'chips' }, chips)
-    ];
-    if (st.picking) kids.push(picker(d));
-    return h('section', { class: 'card' }, kids);
-  }
-
-  function picker(d) {
-    var search = h('input', { type: 'search', placeholder: 'Search Splitwise friends', value: st.filter, autocomplete: 'off' });
-    search.addEventListener('input', function () {
-      st.filter = search.value;
-      var box = document.getElementById('friend-list');
-      if (box) box.replaceWith(friendList(d, search.value));
-    });
-    setTimeout(function () { search.focus(); }, 0);
-    return h('div', { class: 'picker' }, [
-      h('label', {}, ['Find a friend', search]),
-      friendList(d, st.filter),
-      h('button', { type: 'button', class: 'link-btn', onclick: function () { load(true); } }, ['Refresh friends from Splitwise'])
+      h('div', { class: 'chips' }, chips),
+      h('div', { class: 'person-add' }, [
+        h('label', {}, ['Add someone', input]),
+        h('ul', { class: 'suggest', id: 'person-suggest' })
+      ])
     ]);
   }
 
-  function friendList(d, filter) {
-    var on = {};
-    people().forEach(function (p) { on[p.id] = true; });
-    var q = (filter || '').toLowerCase();
-    var list = d.splitwise.friends.filter(function (f) {
-      return !on[String(f.id)] && (!q || f.name.toLowerCase().indexOf(q) >= 0 || (f.email || '').toLowerCase().indexOf(q) >= 0);
+  function drawSuggestions() {
+    var box = document.getElementById('person-suggest');
+    if (!box) return;
+    box.textContent = '';
+    var typed = st.typed.trim();
+    var exact = st.suggestions.some(function (p) { return key(p.name) === key(typed); });
+    st.suggestions.forEach(function (p) {
+      box.appendChild(h('li', {}, [
+        h('button', { type: 'button', class: 'suggest-pick', onclick: function () { addPerson(p.name); } }, [
+          h('span', { class: 'avatar' }, [p.name.charAt(0).toUpperCase()]),
+          h('span', { class: 'grow' }, [p.name]),
+          h('span', { class: 'muted small' }, [p.uses === 1 ? 'once' : p.uses + ' times'])
+        ]),
+        h('button', { type: 'button', class: 'chip-x', title: 'Stop suggesting ' + p.name, 'aria-label': 'Stop suggesting ' + p.name, onclick: function () { forget(p); } }, ['×'])
+      ]));
     });
-    return h('ul', { class: 'rows friend-list', id: 'friend-list' }, list.length ? list.map(function (f) {
-      return h('li', {}, [
-        h('button', { type: 'button', class: 'row-btn', onclick: function () { addPerson(f); } }, [
-          h('span', { class: 'avatar' }, [f.name.charAt(0).toUpperCase()]),
-          h('span', { class: 'grow' }, [h('div', {}, [f.name]), f.email ? h('div', { class: 'muted small' }, [f.email]) : null]),
-          h('span', { class: 'muted' }, ['Add'])
+    if (typed && !exact && !onSheet(typed)) {
+      box.appendChild(h('li', {}, [
+        h('button', { type: 'button', class: 'suggest-pick', onclick: function () { addPerson(typed); } }, [
+          h('span', { class: 'avatar add' }, ['+']),
+          h('span', { class: 'grow' }, ['Add “' + typed + '”'])
         ])
-      ]);
-    }) : [h('li', { class: 'muted' }, [d.splitwise.friends.length ? 'Nobody else matches.' : 'No Splitwise friends found.'])]);
+      ]));
+    }
   }
 
   function moneyInput(i) {
@@ -538,13 +586,13 @@
       h('strong', {}, ['Your share ' + fmt(c.my_share)]),
       ' counts toward your budget instead of ' + fmt(charge) + '. ',
       others.length
-        ? 'Splitwise gets an expense: ' + others.map(function (p) { return p.name + ' owes ' + fmt(p.total); }).join(', ') + '.'
-        : 'Nobody else has a share, so nothing goes to Splitwise.'
+        ? others.map(function (p) { return p.name + ' owes ' + fmt(p.total); }).join(', ') + '. After saving you can copy each amount into Splitwise.'
+        : 'Nobody else has a share yet.'
     ]);
     var saved = d.saved;
     box.push(h('section', { class: 'card' }, [
       summary,
-      saved && !saved.unsaved_changes ? h('p', { class: 'muted small' }, ['Saved' + (saved.splitwise_expense_id ? ' and on Splitwise.' : '.')]) : null,
+      saved && !saved.unsaved_changes ? h('p', { class: 'muted small' }, ['Saved.']) : null,
       h('div', { class: 'stack' }, [
         h('button', { type: 'button', class: 'primary wide', disabled: st.busy || c.problems.length > 0, onclick: save }, [saved ? 'Save changes' : 'Save split']),
         saved ? h('button', { type: 'button', class: 'danger wide', disabled: st.busy, onclick: removeSplit }, ['Remove split']) : null
@@ -553,5 +601,12 @@
     box.forEach(function (b) { foot.appendChild(b); });
   }
 
-  load(false);
+  // Close the suggestions when you tap elsewhere.
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest || e.target.closest('.person-add')) return;
+    st.suggestions = [];
+    drawSuggestions();
+  });
+
+  load();
 })();

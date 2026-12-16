@@ -73,6 +73,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/transactions/{id}", get(v1::transaction).post(v1::transaction_save))
         .route("/api/v1/transactions/{id}/split", get(split_api::get_split).post(split_api::save_split).delete(split_api::delete_split))
         .route("/api/v1/transactions/{id}/split/draft", post(split_api::save_draft))
+        .route("/api/v1/transactions/{id}/split/done", post(split_api::set_done))
+        .route("/api/v1/people", get(split_api::people))
+        .route("/api/v1/people/{id}", delete(split_api::forget_person))
         .route(
             "/api/v1/transactions/{id}/receipt",
             get(split_api::get_receipt)

@@ -79,8 +79,21 @@ class Api(private val session: Session) {
 
     // ------------------------------------------------------------ bill splitting
 
-    suspend fun split(id: Long, refresh: Boolean = false): SplitData =
-        SplitData.from(obj("/api/v1/transactions/$id/split" + if (refresh) "?refresh=1" else ""))
+    suspend fun split(id: Long): SplitData = SplitData.from(obj("/api/v1/transactions/$id/split"))
+
+    /** People you've split with whose name matches [q]; the most used when [q] is blank. */
+    suspend fun people(q: String, limit: Int = 6): List<KnownPerson> =
+        obj("/api/v1/people?limit=$limit&q=${URLEncoder.encode(q, "UTF-8")}").getJSONArray("people").objects().map(KnownPerson::from)
+
+    suspend fun forgetPerson(id: Long) {
+        request("DELETE", "/api/v1/people/$id", null)
+    }
+
+    /** Ticks someone off as entered in Splitwise. */
+    suspend fun splitDone(id: Long, person: String, done: Boolean): Breakdown {
+        val body = JSONObject().put("person", person).put("done", done)
+        return Breakdown.from(JSONObject(request("POST", "/api/v1/transactions/$id/split/done", body)))
+    }
 
     /** Uploads a bill (JPEG or PDF) and has the Pi read it into lines. */
     suspend fun uploadReceipt(id: Long, bytes: ByteArray, contentType: String): SplitData =
@@ -99,7 +112,7 @@ class Api(private val session: Session) {
         return Computed.from(JSONObject(request("POST", "/api/v1/transactions/$id/split/draft", body)).getJSONObject("computed"))
     }
 
-    /** Saves the split: only your share counts, and Splitwise gets the rest. */
+    /** Saves the split: only your share counts from now on. */
     suspend fun saveSplit(id: Long, sheet: Sheet): SplitData {
         val body = JSONObject().put("sheet", sheet.toJson())
         return SplitData.from(JSONObject(request("POST", "/api/v1/transactions/$id/split", body, readTimeoutMs = 60_000)))

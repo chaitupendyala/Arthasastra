@@ -1,11 +1,14 @@
 package tech.chaitalks.arthasastra.ui
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
+import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -52,13 +55,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -67,7 +75,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tech.chaitalks.arthasastra.data.Computed
 import tech.chaitalks.arthasastra.data.Dates
-import tech.chaitalks.arthasastra.data.Friend
+import tech.chaitalks.arthasastra.data.KnownPerson
 import tech.chaitalks.arthasastra.data.LineKind
 import tech.chaitalks.arthasastra.data.Money
 import tech.chaitalks.arthasastra.data.Sheet
@@ -78,7 +86,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Locale
 
-/** Upload a bill, pick who had what, and save: only your share counts, the rest goes to Splitwise. */
+/** Upload a bill, pick who had what, and save: only your share counts, and you get everyone's amount to copy into Splitwise. */
 @Composable
 fun SplitScreen(id: Long) {
     val nav = LocalNav.current
@@ -152,6 +160,27 @@ private suspend fun prepareBill(context: Context, uri: Uri, type: String?): Pair
     out.toByteArray() to "image/jpeg"
 }
 
+private fun canReadContacts(context: Context) =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+
+/** Names in your phone's contacts matching [q]. They stay on the phone; only names you add are sent. */
+private suspend fun searchContacts(context: Context, q: String, limit: Int = 6): List<String> = withContext(Dispatchers.IO) {
+    if (q.isBlank() || !canReadContacts(context)) return@withContext emptyList()
+    val uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_FILTER_URI, Uri.encode(q.trim()))
+    val names = linkedSetOf<String>()
+    runCatching {
+        context.contentResolver.query(
+            uri, arrayOf(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY), null, null,
+            "${ContactsContract.Contacts.STARRED} DESC, ${ContactsContract.Contacts.DISPLAY_NAME_PRIMARY} ASC",
+        )?.use { c ->
+            while (c.moveToNext() && names.size < limit) {
+                c.getString(0)?.trim()?.takeIf { it.isNotEmpty() && !it.contains('@') && !it.any(Char::isDigit) }?.let { names.add(it) }
+            }
+        }
+    }
+    names.toList()
+}
+
 private fun cameraUri(context: Context): Uri {
     val dir = File(context.cacheDir, "bills").apply { mkdirs() }
     val file = File(dir, "bill.jpg")
@@ -179,7 +208,6 @@ private fun SplitEditor(initial: SplitData) {
 
     var editing by remember { mutableStateOf<Int?>(null) }
     var weighing by remember { mutableStateOf<Pair<Int, SplitPerson>?>(null) }
-    var picking by remember { mutableStateOf(false) }
     var replacing by remember { mutableStateOf<(() -> Unit)?>(null) }
     var removing by remember { mutableStateOf(false) }
 
@@ -288,7 +316,6 @@ private fun SplitEditor(initial: SplitData) {
             }
         }
         HorizontalDivider(color = c.line)
-        data.splitwiseError?.let { Banner(it) }
         notes.forEach { Banner(it, c.text) }
 
         // ---- people
@@ -307,9 +334,11 @@ private fun SplitEditor(initial: SplitData) {
                     )
                 }
             }
-            if (data.splitwiseConfigured && data.splitwiseError == null) {
-                OutlinedButton(onClick = { picking = true }) { Text("+ Add") }
-            }
+        }
+        AddPeople(sheet.people) { name ->
+            val clean = name.trim().replace(Regex("\\s+"), " ")
+            val taken = sheet.people.any { it.name.equals(clean, ignoreCase = true) } || clean.equals("you", true) || clean.equals("me", true)
+            if (clean.isNotEmpty() && !taken) edit(sheet.copy(people = sheet.people + SplitPerson.named(clean)))
         }
 
         // ---- the grid: items down the left, people across the top
@@ -361,8 +390,8 @@ private fun SplitEditor(initial: SplitData) {
                 )
                 Text(
                     "Counts toward your budget instead of ${Money.fmt(data.amount)}. " +
-                        if (others.isEmpty()) "Nobody else has a share, so nothing goes to Splitwise."
-                        else "Splitwise gets an expense: " + others.joinToString(", ") { "${it.name} owes ${Money.fmt(it.total)}" } + ".",
+                        if (others.isEmpty()) "Nobody else has a share yet."
+                        else others.joinToString(", ") { "${it.name} owes ${Money.fmt(it.total)}" } + ". After saving you can copy each amount into Splitwise.",
                     color = c.muted, fontSize = 14.sp,
                 )
                 Spacer(Modifier.height(12.dp))
@@ -374,7 +403,7 @@ private fun SplitEditor(initial: SplitData) {
                         try {
                             val d = model.api.saveSplit(id, sheet)
                             model.changed()
-                            snackbar.showSnackbar("Saved. Your share ${Money.fmt(d.computed.myShare)} counts toward your budget.")
+                            snackbar.showSnackbar("Saved. Your share ${Money.fmt(d.computed.myShare)} counts toward your budget; copy the others' amounts from the transaction.")
                             nav.back()
                         } catch (e: CancellationException) {
                             throw e
@@ -427,18 +456,6 @@ private fun SplitEditor(initial: SplitData) {
             onDismiss = { weighing = null },
         )
     }
-    if (picking) {
-        FriendPicker(
-            friends = data.friends.filter { f -> sheet.people.none { it.splitwiseId == f.id && !it.isMe } },
-            onPick = { f -> edit(sheet.copy(people = sheet.people + f.asPerson())) },
-            onRefresh = {
-                scope.launch {
-                    runCatching { model.api.split(id, refresh = true) }.onSuccess { d -> data = data.copy(friends = d.friends) }
-                }
-            },
-            onDismiss = { picking = false },
-        )
-    }
     replacing?.let { action ->
         AlertDialog(
             onDismissRequest = { replacing = null },
@@ -454,8 +471,7 @@ private fun SplitEditor(initial: SplitData) {
             title = { Text("Remove this split?") },
             text = {
                 Text(
-                    "The full ${Money.fmt(data.amount)} will count toward your budget again" +
-                        if (data.saved?.onSplitwise == true) ", and the expense will be deleted from Splitwise." else ".",
+                    "The full ${Money.fmt(data.amount)} will count toward your budget again. Anything you entered in Splitwise stays there.",
                 )
             },
             confirmButton = {
@@ -688,38 +704,87 @@ private fun WeightDialog(item: String, person: String, current: Double, onPick: 
     )
 }
 
+/**
+ * Type a name: people you've split with before come up first (most used
+ * first), then matching phone contacts, then "Add" for a new name.
+ */
 @Composable
-private fun FriendPicker(friends: List<Friend>, onPick: (Friend) -> Unit, onRefresh: () -> Unit, onDismiss: () -> Unit) {
+private fun AddPeople(onSheet: List<SplitPerson>, onAdd: (String) -> Unit) {
+    val model = LocalModel.current
     val c = LocalArtha.current
-    var q by remember { mutableStateOf("") }
-    val shown = friends.filter { q.isBlank() || it.name.contains(q, true) || (it.email ?: "").contains(q, true) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Add people") },
-        text = {
-            Column {
-                OutlinedTextField(q, { q = it }, label = { Text("Search Splitwise friends") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(8.dp))
-                LazyColumn(Modifier.heightIn(max = 360.dp)) {
-                    items(shown, key = { it.id }) { f ->
-                        Row(
-                            Modifier.fillMaxWidth().clickable { onPick(f) }.padding(vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(f.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text)
-                                f.email?.let { Text(it, fontSize = 13.sp, color = c.muted) }
-                            }
-                            Text("Add", color = c.accent)
-                        }
-                    }
-                    if (shown.isEmpty()) {
-                        item { Text(if (friends.isEmpty()) "Everyone's added." else "Nobody matches.", color = c.muted, modifier = Modifier.padding(vertical = 12.dp)) }
-                    }
-                }
-                TextButton(onClick = onRefresh) { Text("Refresh from Splitwise") }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var typed by remember { mutableStateOf("") }
+    var focused by remember { mutableStateOf(false) }
+    var known by remember { mutableStateOf<List<KnownPerson>>(emptyList()) }
+    var contacts by remember { mutableStateOf<List<String>>(emptyList()) }
+    var contactsOk by remember { mutableStateOf(canReadContacts(context)) }
+    var refresh by remember { mutableIntStateOf(0) }
+    val askContacts = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> contactsOk = ok }
+
+    LaunchedEffect(typed, focused, contactsOk, refresh) {
+        if (!focused && typed.isBlank()) {
+            known = emptyList(); contacts = emptyList(); return@LaunchedEffect
+        }
+        delay(150)
+        known = runCatching { model.api.people(typed) }.getOrDefault(emptyList())
+        contacts = if (contactsOk) searchContacts(context, typed) else emptyList()
+    }
+
+    fun taken(name: String) = onSheet.any { it.name.equals(name.trim(), ignoreCase = true) }
+    fun add(name: String) {
+        onAdd(name)
+        typed = ""
+        refresh++
+    }
+
+    val shownKnown = known.filter { !taken(it.name) }
+    val shownContacts = contacts.filter { n -> !taken(n) && shownKnown.none { it.name.equals(n, true) } }
+    val exact = (shownKnown.map { it.name } + shownContacts).any { it.equals(typed.trim(), true) }
+
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+        OutlinedTextField(
+            value = typed,
+            onValueChange = { if (it.length <= 60) typed = it },
+            label = { Text("Add someone") },
+            placeholder = { Text("Type a name") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = {
+                // Done takes an exact match, else the only suggestion, else what you typed.
+                val all = shownKnown.map { it.name } + shownContacts
+                val pick = all.firstOrNull { it.equals(typed.trim(), true) } ?: all.singleOrNull() ?: typed
+                if (pick.isNotBlank()) add(pick)
+            }),
+            modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
+        )
+        shownKnown.forEach { k ->
+            Row(Modifier.fillMaxWidth().clickable { add(k.name) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(k.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.text, modifier = Modifier.weight(1f))
+                Text(if (k.uses == 1) "once" else "${k.uses} times", fontSize = 13.sp, color = c.muted)
+                TextButton(onClick = {
+                    scope.launch { runCatching { model.api.forgetPerson(k.id) }; refresh++ }
+                }) { Text("×", color = c.muted, fontSize = 18.sp) }
             }
-        },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
-    )
+        }
+        if (shownContacts.isNotEmpty()) {
+            Text("From your contacts", fontSize = 13.sp, color = c.muted, modifier = Modifier.padding(top = 6.dp))
+            shownContacts.forEach { n ->
+                Row(Modifier.fillMaxWidth().clickable { add(n) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(n, fontSize = 16.sp, color = c.text, modifier = Modifier.weight(1f))
+                    Text("Add", color = c.accent)
+                }
+            }
+        }
+        if (typed.isNotBlank() && !exact && !taken(typed)) {
+            Row(Modifier.fillMaxWidth().clickable { add(typed) }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Add “${typed.trim()}”", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = c.accent)
+            }
+        }
+        if (!contactsOk) {
+            TextButton(onClick = { askContacts.launch(Manifest.permission.READ_CONTACTS) }) {
+                Text("Suggest names from my contacts")
+            }
+        }
+    }
 }

@@ -83,5 +83,51 @@
     if (input) { input.value = b.getAttribute('data-value'); input.focus(); }
   });
 
+  // Split bills: copy amounts for Splitwise, tick people off as you go.
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    // Plain http (on the LAN): the old way still works.
+    var t = document.createElement('textarea');
+    t.value = text;
+    t.setAttribute('readonly', '');
+    t.style.position = 'fixed';
+    t.style.opacity = '0';
+    document.body.appendChild(t);
+    t.select();
+    var ok = false;
+    try { ok = document.execCommand('copy'); } catch (e) {}
+    document.body.removeChild(t);
+    return ok ? Promise.resolve() : Promise.reject(new Error('copy failed'));
+  }
+
+  function markDone(person, done) {
+    var list = document.querySelector('.owed[data-txn]');
+    if (!list || !person) return;
+    var box = list.querySelector('.owed-done[data-person="' + person + '"]');
+    if (box) {
+      box.checked = done;
+      box.closest('li').classList.toggle('done', done);
+    }
+    post('/api/v1/transactions/' + list.getAttribute('data-txn') + '/split/done', { person: person, done: done }).catch(function () {});
+  }
+
+  document.addEventListener('click', function (ev) {
+    var b = ev.target.closest && ev.target.closest('[data-copy]');
+    if (!b) return;
+    var label = b.textContent;
+    copyText(b.getAttribute('data-copy')).then(function () {
+      b.textContent = 'Copied';
+      setTimeout(function () { b.textContent = label; }, 1500);
+      if (b.hasAttribute('data-person')) markDone(b.getAttribute('data-person'), true);
+    }).catch(function () {
+      window.prompt('Copy this:', b.getAttribute('data-copy'));
+    });
+  });
+
+  document.addEventListener('change', function (ev) {
+    var box = ev.target;
+    if (box.classList && box.classList.contains('owed-done')) markDone(box.getAttribute('data-person'), box.checked);
+  });
+
   window.ArthaLink = { open: open, resumeOAuth: resumeOAuth };
 })();

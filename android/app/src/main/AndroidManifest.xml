@@ -2,6 +2,15 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Optional, asked for on the Split bill screen: suggests names from your
+         contacts as you type. Contacts are read on the phone; only the names
+         you add to a bill are sent to your server. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+
+    <!-- "Open Splitwise" from a split bill. -->
+    <queries>
+        <package android:name="com.Splitwise.SplitwiseMobile" />
+    </queries>
 
     <!-- No backups: the sign-in token is tied to this phone's Keystore. -->
     <application

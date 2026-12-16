@@ -41,14 +41,6 @@ pub enum ReceiptConfig {
 }
 
 #[derive(Clone, Debug)]
-pub struct SplitwiseConfig {
-    /// Personal API key from secure.splitwise.com/apps.
-    pub api_key: String,
-    /// Defaults to Splitwise's API; overridable for tests.
-    pub base_url: String,
-}
-
-#[derive(Clone, Debug)]
 pub struct Config {
     pub bind: String,
     pub db_path: PathBuf,
@@ -64,7 +56,6 @@ pub struct Config {
     pub sync_hours: Vec<u32>,
     pub plaid: Option<PlaidConfig>,
     pub ntfy: Option<NtfyConfig>,
-    pub splitwise: Option<SplitwiseConfig>,
     pub receipts: ReceiptConfig,
     pub backup_dir: Option<PathBuf>,
     pub backup_hour: u32,
@@ -132,11 +123,6 @@ impl Config {
                 token: get("NTFY_TOKEN"),
             });
 
-        let splitwise = get("SPLITWISE_API_KEY").map(|api_key| SplitwiseConfig {
-            api_key: api_key.trim().to_string(),
-            base_url: get("SPLITWISE_BASE_URL").unwrap_or_else(|| "https://secure.splitwise.com/api/v3.0".into()).trim_end_matches('/').into(),
-        });
-
         let receipts = match get("ARTHA_RECEIPT_PARSER").as_deref().unwrap_or("local") {
             "local" | "tesseract" => ReceiptConfig::Local,
             "claude" => ReceiptConfig::Claude {
@@ -162,7 +148,6 @@ impl Config {
             sync_hours,
             plaid,
             ntfy,
-            splitwise,
             receipts,
             backup_dir: get("ARTHA_BACKUP_DIR").map(PathBuf::from),
             backup_hour,
@@ -218,7 +203,6 @@ mod tests {
         assert_eq!(c.timezone, chrono_tz::America::Chicago);
         assert!(c.plaid.is_none());
         assert!(c.ntfy.is_none());
-        assert!(c.splitwise.is_none());
         assert_eq!(c.receipts, ReceiptConfig::Local);
         assert!(!c.secure_cookies());
         assert_eq!(c.notify_link_base, "http://localhost:8080");
@@ -241,8 +225,7 @@ mod tests {
         assert!(cfg(&[k, ("ARTHA_RECEIPT_PARSER", "gpt")]).is_err());
         let c = cfg(&[k, ("ARTHA_RECEIPT_PARSER", "claude"), ("ANTHROPIC_API_KEY", "sk")]).unwrap();
         assert!(matches!(c.receipts, ReceiptConfig::Claude { ref model, .. } if model == "claude-haiku-5-5"));
-        let c = cfg(&[k, ("SPLITWISE_API_KEY", " key ")]).unwrap();
-        assert_eq!(c.splitwise.unwrap().api_key, "key");
+
     }
 
     #[test]
