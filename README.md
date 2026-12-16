@@ -1,92 +1,161 @@
 # Arthaśāstṛ
 
-A private expense tracker for one person, running on a Raspberry Pi and
-reachable on your home network and, through your Cloudflare Tunnel, from anywhere.
+A private expense tracker for one person. It runs on a Raspberry Pi (or any
+Linux box with Docker), and you use it from a native Android app or the
+website. Tailscale keeps it private: nothing is exposed to the internet.
 
 Read how I built it: [Self-Hosted Expense Tracker on a Raspberry Pi with Plaid and Rust](https://chaitalks.tech/posts/self-hosted-expense-tracker-raspberry-pi-plaid-rust/).
 
 - Pulls transactions from your banks through Plaid six times a day.
-- After each sync that finds something new, sends one push notification to
-  every device you own, listing the new transactions by account. Tapping it
-  opens that update.
-- Home page: net worth (top right on every page), spending by category,
-  income against spending, salary deposits, and recurring bills and
-  subscriptions.
+- After each sync that finds something new, sends one push notification
+  listing the new transactions by account.
+- Net worth, spending by category, income against spending, salary deposits,
+  and recurring bills and subscriptions.
+- Recategorise transactions, add rules and notes, track manual accounts
+  (a house, a car, cash).
+- Android app with home-screen widgets; the website works on any device.
 - Everything is stored in one encrypted SQLite file, backed up nightly.
 
 ## Screenshots
 
-All figures below are fake demo data from `tests/demo_server.rs`.
+All figures are fake demo data.
 
-**Home** (desktop): this month's spending, income and what's left, spending by category, salary, and net worth.
+### Android
+
+<table>
+  <tr>
+    <td width="25%"><img src="docs/screenshots/android-home.png" alt="Home"></td>
+    <td width="25%"><img src="docs/screenshots/android-activity.png" alt="Activity"></td>
+    <td width="25%"><img src="docs/screenshots/android-transaction.png" alt="Editing a transaction"></td>
+    <td width="25%"><img src="docs/screenshots/android-accounts.png" alt="Accounts"></td>
+  </tr>
+  <tr>
+    <td align="center">Home</td>
+    <td align="center">Activity</td>
+    <td align="center">A transaction</td>
+    <td align="center">Accounts</td>
+  </tr>
+  <tr>
+    <td width="25%"><img src="docs/screenshots/android-update.png" alt="An update"></td>
+    <td width="25%"><img src="docs/screenshots/android-home-dark.png" alt="Home in dark mode"></td>
+    <td width="25%"><img src="docs/screenshots/android-settings.png" alt="Settings"></td>
+    <td width="25%"><img src="docs/screenshots/android-setup.png" alt="First-run setup"></td>
+  </tr>
+  <tr>
+    <td align="center">An update</td>
+    <td align="center">Dark mode</td>
+    <td align="center">Settings</td>
+    <td align="center">First run</td>
+  </tr>
+</table>
+
+### Web
 
 ![Home on desktop](docs/screenshots/desktop-home.png)
 
 <table>
   <tr>
-    <td width="33%"><img src="docs/screenshots/phone-home.png" alt="Home on a phone"></td>
-    <td width="33%"><img src="docs/screenshots/phone-home-dark.png" alt="Home on a phone, dark mode"></td>
-    <td width="33%"><img src="docs/screenshots/phone-digest.png" alt="An update opened from a push notification"></td>
-  </tr>
-  <tr>
-    <td align="center">Phone</td>
-    <td align="center">Phone, dark mode</td>
-    <td align="center">An update, opened from a notification</td>
+    <td width="50%"><img src="docs/screenshots/desktop-activity.png" alt="Activity"></td>
+    <td width="50%"><img src="docs/screenshots/desktop-accounts.png" alt="Accounts"></td>
   </tr>
 </table>
-
-**Activity**: every transaction, grouped by day, with search and filters.
-
-![Activity](docs/screenshots/desktop-activity.png)
-
-**Accounts**: what you own and owe, linked banks and manual accounts.
-
-![Accounts](docs/screenshots/desktop-accounts.png)
-
-**Dark mode** follows your system setting.
-
-![Home in dark mode](docs/screenshots/desktop-home-dark.png)
 
 ## How it works
 
 One Rust service (`arthasastr`) with an encrypted SQLite database, plus a
-self-hosted [ntfy](https://ntfy.sh) server for push. Both run in Docker
-Compose on the Pi.
+self-hosted [ntfy](https://ntfy.sh) server for push notifications. Both run
+in Docker Compose. The Android app and the website talk to the same server.
 
 | Piece | What it does |
 | --- | --- |
 | Sync | At 12, 4 and 8 AM and PM local time, calls Plaid `/transactions/sync` for each bank login, restarting cleanly if Plaid reports data changing mid-pull. Each bank's changes and its new cursor are written in one database transaction. |
 | Updates | Transactions dated within the last 7 days that were not seen before become one update. The first two-year backfill after linking, and late-arriving old transactions, are filed silently. A pending charge that later posts is not reported twice, and keeps your category and note. |
 | Numbers | Spending = expense categories (refunds net against them). Income = income categories. Transfers and credit-card payments count as neither. Net worth = everything you own minus everything you owe (cards, loans), across linked and manual accounts. |
-| First link | The app asks Plaid for 730 days (about two years, Plaid's maximum). Plaid delivers it in stages over minutes to hours, so the app checks that bank every 5 minutes until Plaid reports the full history is in (giving up after 6 hours), then leaves it to the normal schedule. The Banks page shows "Importing history" meanwhile. None of this history triggers notifications. |
+| First link | The app asks Plaid for 730 days (about two years, Plaid's maximum). Plaid delivers it in stages, so the app checks that bank every 5 minutes until the full history is in (giving up after 6 hours). None of this history triggers notifications. |
 | Recurring | Detected locally: same merchant, regular interval, stable amount. Groceries, restaurants, shopping, gas and personal care are left out, since a weekly grocery run is a habit, not a bill. |
 | Alerts | A bank that needs a fresh login is paused and alerted once. Three failed syncs in a row trigger one alert. A failed backup triggers an alert. |
 
-## Set up on the Pi
+## Set up
 
-You need Docker with the compose plugin, a free Plaid account, and a Cloudflare
-Tunnel if you want access away from home.
+### 1. The server
+
+You need Docker with the compose plugin and a free [Plaid](https://dashboard.plaid.com) account.
 
 ```sh
-git clone <this repo> arthasastr && cd arthasastr
+git clone https://github.com/chaitupendyala/Arthasastra arthasastra && cd arthasastra
 cp .env.example .env
-openssl rand -base64 32          # paste as ARTHA_DB_KEY, and store it in your password manager
-nano .env                        # fill in the rest (see below)
+openssl rand -base64 32          # paste as ARTHA_DB_KEY, and keep it in your password manager
+nano .env                        # fill in the rest (see Configuration)
 mkdir -p data backups ntfy-cache ntfy-lib  # so Docker does not create them as root
-docker compose up -d --build     # first build takes 10-15 minutes on a Pi 5
+docker compose up -d --build     # the first build takes 10-15 minutes on a Pi 5
 ```
 
-Open `http://<pi>:8080`, choose a password, then go to **Settings → Banks →
-Link a bank**.
+The website is now at `http://<pi>:8090` on your home network.
 
-### 1. Plaid
+### 2. Tailscale
+
+[Tailscale](https://tailscale.com) puts your server and your phone on a
+private network, so you can reach the app from anywhere without opening
+anything to the internet. HTTPS ends on your server, so nobody in between
+can read your data.
+
+1. Create a Tailscale account and install Tailscale on the server:
+
+   ```sh
+   curl -fsSL https://tailscale.com/install.sh | sh
+   sudo tailscale up
+   ```
+
+2. In the [Tailscale admin console](https://login.tailscale.com/admin/dns),
+   turn on **MagicDNS** and **HTTPS Certificates**.
+3. Share the website and ntfy over HTTPS:
+
+   ```sh
+   sudo tailscale serve --bg --https=443  http://127.0.0.1:8090   # the app
+   sudo tailscale serve --bg --https=8443 http://127.0.0.1:8091   # notifications
+   ```
+
+   `tailscale status` shows your server's name; its address is
+   `https://<pi-name>.<your-tailnet>.ts.net`.
+4. In `.env`, set `ARTHA_PUBLIC_URL` to that address and `NTFY_PUBLIC_URL`
+   to the same address with `:8443` on the end. Then `docker compose up -d`.
+5. Install Tailscale on your phone and sign in to the same account. On
+   Android, make it the **Always-on VPN** (Settings → Network → VPN) so
+   notifications keep arriving. Only traffic to your own devices goes
+   through Tailscale; everything else on the phone is unaffected.
+
+Optional but recommended: turn on
+[Tailnet Lock](https://tailscale.com/kb/1226/tailnet-lock) and two-factor
+sign-in on your Tailscale account.
+
+### 3. The Android app
+
+Download `arthasastra-<version>.apk` from the
+[latest release](https://github.com/chaitupendyala/Arthasastra/releases/latest)
+on your phone and open it to install (allow installs from your browser when
+asked).
+
+The first time it opens, you land on **Settings**:
+
+- **Server address**: `https://<pi-name>.<your-tailnet>.ts.net`
+- **Username** and **Password**: your Arthaśāstṛ account. On a new server
+  with no account yet, the app asks you to confirm the password and creates
+  the account.
+
+Add the widgets from your home screen: long-press → **Widgets** →
+**Arthaśāstṛ** (net worth and this month, or recent transactions).
+
+Prefer the website? Open the server address in your phone's browser and
+choose **Add to Home Screen**.
+
+### 4. Plaid
 
 1. Sign up at [dashboard.plaid.com](https://dashboard.plaid.com). New US/Canada
    accounts get the free Trial plan: real bank data, up to 10 bank logins in
    total. Removing a bank does **not** give its slot back, so test in Sandbox
    first and link each real bank once.
 2. Copy the client ID and the Sandbox secret into `.env` with `PLAID_ENV=sandbox`.
-3. Prove the keys work without the browser:
+3. Prove the keys work:
 
    ```sh
    docker compose run --rm app sandbox-link
@@ -94,154 +163,160 @@ Link a bank**.
 
    It links Plaid's test bank and syncs. Then open the app and check the data.
    Remove that test bank afterwards (Sandbox items do not use Trial slots).
-4. Try the browser flow in Sandbox: **Link a bank**, pick any bank, sign in
-   with `user_good` / `pass_good`.
+4. Try linking on the website in Sandbox: **Settings → Banks → Link a bank**,
+   pick any bank, sign in with `user_good` / `pass_good`.
 5. When happy, put the Production secret in `.env`, set `PLAID_ENV=production`,
    `docker compose up -d`, and link your real banks.
 
 **OAuth banks** (Chase, Capital One, Wells Fargo and others) send you to
-their own site and back. Plaid only accepts an `https://` return address, so
-set up "Away from home" below first, then set
-`PLAID_REDIRECT_URI=https://artha.<your-domain>/oauth-return`, add that exact
-address in Plaid under **Developers → API → Allowed redirect URIs**, and
-restart.
+their own site and back. Set `PLAID_REDIRECT_URI` to
+`https://<pi-name>.<your-tailnet>.ts.net/oauth-return`, add that exact address in
+Plaid under **Developers → API → Allowed redirect URIs**, and restart.
 
-### 2. Away from home: Cloudflare Tunnel
+Linking and fixing banks happens on the website; the Android app links to it.
 
-The dashboard and ntfy each get a hostname on your existing tunnel. Nothing
-is opened on your router.
+### 5. Notifications
 
-**This app's own tunnel**
+ntfy runs next to the app and only your account can read it.
 
-Arthaśāstṛ runs its own `cloudflared` (the `cloudflared` service in
-`docker-compose.yml`), separate from any other app's tunnel.
-
-1. In Cloudflare **Networking → Tunnels**, create a tunnel (type
-   Cloudflared) for this app. On the install-connector screen, copy the token:
-   the long value after `--token`.
-2. In `.env`, add `COMPOSE_PROFILES=tunnel` and
-   `CLOUDFLARE_TUNNEL_TOKEN=<that token>`, then `docker compose up -d`.
-   The tunnel shows **Healthy** in the dashboard within a minute.
-
-**Dashboard, behind Cloudflare Access**
-
-1. In **Zero Trust → Access controls → Applications**, create a self-hosted
-   application for `artha.<your-domain>` with a policy that allows only your
-   email, and a 1-month session so notification taps rarely ask you to log
-   in. Do this before step 2, or the route is briefly open to anyone.
-2. On this app's tunnel, **Routes → Add route → Published application**:
-   `artha.<your-domain>` → `http://app:8080`.
-3. In `.env`: `ARTHA_PUBLIC_URL=https://artha.<your-domain>`.
-
-With an `https` public address, sign-in cookies become https-only, so use
-the `artha.<your-domain>` address at home too; the plain `http://<pi>:8080`
-address will no longer keep you signed in.
-
-**Notifications through ntfy**
-
-The ntfy phone app cannot log in through Cloudflare Access, so ntfy gets its
-own login instead (compose already sets it to deny everyone by default).
-
-1. On the same tunnel, add a second published application:
-   `ntfy.<your-domain>` → `http://ntfy:80`. Do **not** put an Access
-   application on it.
-2. In `.env`: `NTFY_PUBLIC_URL=https://ntfy.<your-domain>`, then
-   `mkdir -p ntfy-lib && docker compose up -d`.
-3. Create your user, give it the topic, and make a token for the app:
+1. Create a user, give it your topic, and make a token for the server:
 
    ```sh
-   docker compose exec ntfy ntfy user add chai              # asks for a password
-   docker compose exec ntfy ntfy access chai <NTFY_TOPIC> rw
-   docker compose exec ntfy ntfy token add chai             # prints tk_...
+   docker compose exec ntfy ntfy user add me               # asks for a password
+   docker compose exec ntfy ntfy access me <NTFY_TOPIC> rw
+   docker compose exec ntfy ntfy token add me              # prints tk_...
    ```
 
    Put the `tk_...` value in `.env` as `NTFY_TOKEN`, then `docker compose up -d`.
-4. In the ntfy app on each device: **Settings → Manage users → Add user** for
-   `https://ntfy.<your-domain>` with that username and password, then
-   subscribe to `NTFY_TOPIC` on that server. Remove any old subscription that
-   used the `http://` LAN address.
-5. In Arthaśāstṛ: **Settings → Send a test notification**, on mobile data, to
-   prove it works off your Wi-Fi.
+2. Install the ntfy app on your phone. In **Settings → Manage users → Add
+   user**, add `NTFY_PUBLIC_URL` with that username and password, then
+   subscribe to `NTFY_TOPIC` on that server.
+3. To make tapping a notification open the Android app instead of the
+   website, set `ARTHA_NOTIFY_OPENS=app` in `.env`.
+4. Send a test from the website: **Settings → Send a test notification**.
 
-On iPhone, ntfy.sh relays only a content-free wake-up ping through Apple; the
-message itself is fetched from your Pi. Remove `NTFY_UPSTREAM_BASE_URL` in
-`docker-compose.yml` if you only use Android.
+### Updating
 
-### 3. On your phone
+Pull the new code, then rebuild:
 
-Open `ARTHA_PUBLIC_URL` in Safari or Chrome and choose **Add to Home Screen**.
-It opens full-screen like an app.
+```sh
+git pull
+docker compose up -d --build
+```
+
+Installs from before usernames existed sign in as **admin**; change it under
+**Settings → Username** on the website.
 
 ## Configuration
 
 | Variable | Default | Meaning |
 | --- | --- | --- |
 | `ARTHA_DB_KEY` | required | Database encryption passphrase, 16+ characters. Without it the data and every backup are unreadable. |
-| `ARTHA_PUBLIC_URL` | `http://localhost:8080` | Address devices use to open the app; used in notification links. |
+| `ARTHA_PUBLIC_URL` | `http://localhost:8080` | Address devices use to open the website; used in notification links. |
+| `ARTHA_NOTIFY_OPENS` | `web` | What tapping a notification opens: `web` or `app` (the Android app). |
 | `ARTHA_TIMEZONE` | `America/Chicago` | Time zone for the sync schedule and "today". |
 | `ARTHA_SYNC_HOURS` | `0,4,8,12,16,20` | Local hours to sync. |
 | `PLAID_CLIENT_ID`, `PLAID_SECRET` | unset | Plaid keys. Without them the app runs with manual accounts only. |
 | `PLAID_ENV` | `sandbox` | `sandbox` or `production`. |
 | `PLAID_REDIRECT_URI` | unset | `https://…/oauth-return`, needed for OAuth banks. |
 | `NTFY_TOPIC` | unset | Turns on push notifications. |
-| `NTFY_URL` | `http://ntfy` | ntfy server as the app reaches it (set by compose). |
-| `NTFY_TOKEN` | unset | Access token, if your ntfy requires one. |
+| `NTFY_PUBLIC_URL` | `http://localhost:8091` | ntfy as your phone reaches it. |
+| `NTFY_URL` | `http://ntfy` | ntfy as the server reaches it (set by compose). |
+| `NTFY_TOKEN` | unset | Access token for publishing. |
 | `ARTHA_BACKUP_DIR` | `/backups` in Docker | Where nightly backups go. |
 | `ARTHA_BACKUP_HOUR` | `3` | Local hour for the backup. |
 | `ARTHA_BACKUP_KEEP` | `14` | Backups to keep. |
 | `ARTHA_FAILURE_ALERT_AFTER` | `3` | Failed syncs in a row before an alert. |
 | `ARTHA_HISTORY_POLL_SECS` | `300` | How often a newly linked bank is checked until its history is complete. |
-| `ARTHA_BIND` | `0.0.0.0:8080` | Listen address. |
+| `ARTHA_BIND` | `0.0.0.0:8080` | Listen address inside the container. |
 
-## Backups and restore
+## Releases
 
-Every night the app copies the database into `./backups`, re-opens the copy
-with your key, runs an integrity check, compares row counts, and only then
-keeps it. Backups are encrypted with the same key. Copy `./backups` off the
-Pi now and then (a USB stick, or `rclone` to cloud storage); they are safe to
-store anywhere because they are encrypted.
+Every push runs the server tests and builds the Android app
+(`.github/workflows/ci.yml`). When a merge to `main` carries a new
+`versionName` in `android/app/build.gradle.kts`, the same workflow publishes
+a GitHub release `v<version>` with the APK attached. To release, bump
+`versionName` and `versionCode` and merge.
 
-To take one right now: `docker compose run --rm app backup`.
-
-To restore:
-
-```sh
-docker compose stop app
-cp data/arthasastr.db data/arthasastr.db.broken
-cp backups/arthasastr-YYYYMMDD-HHMMSS.db data/arthasastr.db
-rm -f data/arthasastr.db-wal data/arthasastr.db-shm
-docker compose start app
-```
-
-## Development
+**Signing.** Android only installs an update over the previous version if
+both are signed with the same key. Create one key, once, and store it as
+repository secrets:
 
 ```sh
-cargo test                                    # unit + end-to-end tests (fake Plaid and ntfy)
-cargo test --test demo_server -- --ignored --nocapture
-                                              # demo app with 3 months of fake data;
-                                              # password "a long passphrase"
-ARTHA_DB_KEY=dev-key-0123456789 cargo run     # empty local instance on :8080
+keytool -genkeypair -v -keystore arthasastra.jks -alias arthasastra \
+  -keyalg RSA -keysize 4096 -validity 10000
+base64 -i arthasastra.jks | gh secret set ANDROID_KEYSTORE_BASE64
+gh secret set ANDROID_KEYSTORE_PASSWORD     # the keystore password
+gh secret set ANDROID_KEY_ALIAS --body arthasastra
+gh secret set ANDROID_KEY_PASSWORD          # the key password
 ```
 
-The end-to-end test drives the real server over HTTP: setup and sign-in,
-linking, the silent first backfill, a mid-pagination restart, the digest push,
-pending-to-posted carry-over, category rules, manual accounts and net worth,
-a bank needing re-login, repeated-failure alerts, and removal.
+Keep `arthasastra.jks` and its passwords in your password manager. Without
+these secrets, releases are signed with a temporary key and each one has to
+be installed fresh.
 
-Layout:
+Commit with `[screenshots]` in the message to retake the Android
+screenshots above on an emulator (`.github/workflows/screenshots.yml`).
 
-```
-src/
-  sync.rs        Plaid sync, digests, alerts
-  plaid.rs       Plaid API client
-  recurring.rs   recurring and salary detection
-  reports.rs     net worth, month summary, account queries
-  categorize.rs  category mapping and rules
-  scheduler.rs   sync and backup timing (DST-safe)
-  backup.rs      verified encrypted backups
-  auth.rs        password, sessions, brute-force guard
-  web/           routes and page handlers
-templates/       HTML (Askama)
-static/          CSS, Plaid Link script, icon
-migrations/      database schema
-```
+## JSON API
+
+`/api/v1/*`, used by the Android app. `POST /api/v1/login` with
+`{"username": …, "password": …}` returns `{"token": …}` (valid for a year);
+send it as `Authorization: Bearer <token>`. A password change signs every app
+out; `POST /api/v1/logout` revokes one token. Amounts are cents with Plaid's
+sign (positive = money out).
+
+| Endpoint | |
+| --- | --- |
+| `GET status` | `{setup_required}`, no sign-in needed |
+| `POST setup` | First run only: create the account, returns a token |
+| `GET me` | The signed-in username |
+| `GET summary?month=YYYY-MM` | Everything on the home page |
+| `GET widget` | Net worth, this month, last 5 transactions |
+| `GET transactions?q&account&category&from&to&min&max&page` | 50 per page |
+| `GET`/`POST transactions/{id}` | Read; save `{category_id, note, hidden, make_rule}` |
+| `GET categories`, `GET rules`, `DELETE rules/{id}` | |
+| `GET`/`POST accounts`, `GET`/`POST`/`DELETE accounts/{id}` | Manual accounts: create, rename, set balance, delete; any account: hide |
+| `GET digests`, `GET digests/{id}` | Updates |
+| `POST sync` | Sync now |
+
+240:## Backups and restore
+241-
+242-Every night the app copies the database into `./backups`, re-opens the copy
+243-with your key, runs an integrity check, compares row counts, and only then
+244-keeps it. Backups are encrypted with the same key. Copy `./backups` off the
+245-Pi now and then (a USB stick, or `rclone` to cloud storage); they are safe to
+246-store anywhere because they are encrypted.
+247-
+248-To take one right now: `docker compose run --rm app backup`.
+249-
+250-To restore:
+251-
+252-```sh
+253-docker compose stop app
+254-cp data/arthasastr.db data/arthasastr.db.broken
+255-cp backups/arthasastr-YYYYMMDD-HHMMSS.db data/arthasastr.db
+256-rm -f data/arthasastr.db-wal data/arthasastr.db-shm
+257-docker compose start app
+258-```
+259-
+260-## Development
+261-
+262-```sh
+263-cargo test                                    # unit + end-to-end tests (fake Plaid and ntfy)
+264-cargo test --test demo_server -- --ignored --nocapture
+265-                                              # demo app with 3 months of fake data;
+266-                                              # password "a long passphrase"
+267-ARTHA_DB_KEY=dev-key-0123456789 cargo run     # empty local instance on :8080
+268-```
+269-
+270-The end-to-end test drives the real server over HTTP: setup and sign-in,
+271-linking, the silent first backfill, a mid-pagination restart, the digest push,
+272-pending-to-posted carry-over, category rules, manual accounts and net worth,
+273-a bank needing re-login, repeated-failure alerts, and removal.
+274-
+275-Layout:
+276-
+277-```
+278-src/
+279-  sync.rs        Plaid sync, digests, alerts

@@ -17,8 +17,8 @@ services:
       - ntfy
 
   # Push notifications. Phones subscribe to NTFY_PUBLIC_URL + NTFY_TOPIC.
-  # Login is required (deny-all by default) because ntfy is reachable from
-  # the internet through the Cloudflare tunnel. See README, "Away from home".
+  # Login is required (deny-all by default), so only your devices can read
+  # them. See README, "Notifications".
   ntfy:
     image: binwiederhier/ntfy:latest
     command: serve
@@ -38,18 +38,3 @@ services:
       - ./ntfy-lib:/var/lib/ntfy
     ports:
       - "8091:80"
-
-  # Connector for this app's own Cloudflare tunnel. Started only when
-  # COMPOSE_PROFILES=tunnel is in .env. In the Cloudflare dashboard, point
-  # this tunnel's routes at http://app:8080 (dashboard) and http://ntfy:80
-  # (notifications): it reaches them by name over this compose network.
-  cloudflared:
-    image: cloudflare/cloudflared:latest
-    profiles: ["tunnel"]
-    restart: unless-stopped
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
-    depends_on:
-      - app
-      - ntfy

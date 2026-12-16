@@ -20,6 +20,8 @@ use crate::AppState;
 pub const SESSION_COOKIE: &str = "artha_session";
 pub const SESSION_DAYS: i64 = 30;
 pub const MIN_PASSWORD_LEN: usize = 10;
+/// Username for installs made before usernames existed.
+pub const DEFAULT_USERNAME: &str = "admin";
 const MAX_FAILURES: usize = 10;
 const FAILURE_WINDOW: Duration = Duration::from_secs(15 * 60);
 
@@ -54,6 +56,66 @@ pub async fn password_hash(state: &AppState) -> Result<Option<String>> {
         .await
 }
 
+/// The sign-in username (`admin` until one is chosen).
+pub async fn username(state: &AppState) -> Result<String> {
+    let stored: Option<String> = state
+        .db
+        .call(|c| Ok(c.query_row("SELECT value FROM settings WHERE key = 'username'", [], |r| r.get(0)).optional()?))
+        .await?;
+    Ok(stored.unwrap_or_else(|| DEFAULT_USERNAME.to_string()))
+}
+
+pub async fn set_username(state: &AppState, username: &str) -> Result<()> {
+    let name = username.to_string();
+    state
+        .db
+        .call(move |c| {
+            c.execute(
+                "INSERT INTO settings (key, value) VALUES ('username', ?1) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+                [name],
+            )?;
+            Ok(())
+        })
+        .await
+}
+
+/// A valid username, trimmed: 1-40 letters, digits or `. _ - @`.
+pub fn clean_username(input: &str) -> Option<String> {
+    let s = input.trim();
+    let ok = !s.is_empty()
+        && s.chars().count() <= 40
+        && s.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '_' | '-' | '@'));
+    ok.then(|| s.to_string())
+}
+
+pub enum Credentials {
+    /// No password has been set yet: run setup first.
+    NoAccount,
+    /// Too many recent failures.
+    Locked,
+    Wrong,
+    Ok,
+}
+
+/// Check a username and password, with the brute-force throttle. Usernames
+/// are compared case-insensitively.
+pub async fn check_credentials(state: &AppState, username: &str, password: &str) -> Result<Credentials> {
+    let Some(phc) = password_hash(state).await? else { return Ok(Credentials::NoAccount) };
+    if state.throttle.locked() {
+        return Ok(Credentials::Locked);
+    }
+    let expected = self::username(state).await?;
+    let pw = password.to_string();
+    let password_ok = tokio::task::spawn_blocking(move || verify_password(&pw, &phc)).await.unwrap_or(false);
+    if !password_ok || !username.trim().eq_ignore_ascii_case(&expected) {
+        state.throttle.record_failure();
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        return Ok(Credentials::Wrong);
+    }
+    state.throttle.reset();
+    Ok(Credentials::Ok)
+}
+
 pub async fn set_password(state: &AppState, password: &str) -> Result<()> {
     let phc = hash_password(password)?;
     state
@@ -86,6 +148,44 @@ pub async fn start_session(state: &AppState) -> Result<String> {
         })
         .await?;
     Ok(session_cookie(&token, SESSION_DAYS * 86400, state.cfg.secure_cookies()))
+}
+
+/// Sign-in for the Android app: a long-lived session sent as
+/// `Authorization: Bearer <token>`. Stored like a browser session, so a
+/// password change signs the app out too.
+pub const APP_SESSION_DAYS: i64 = 365;
+
+pub async fn start_app_session(state: &AppState) -> Result<(String, String)> {
+    let token = new_token();
+    let hash = token_hash(&token);
+    let now = chrono::Utc::now();
+    let created = now.to_rfc3339();
+    let expires = (now + chrono::Duration::days(APP_SESSION_DAYS)).to_rfc3339();
+    let (now_s, exp) = (created.clone(), expires.clone());
+    state
+        .db
+        .call(move |c| {
+            c.execute("DELETE FROM sessions WHERE expires_at < ?1", [&now_s])?;
+            c.execute("INSERT INTO sessions (token_hash, created_at, expires_at) VALUES (?1, ?2, ?3)", params![hash, created, exp])?;
+            Ok(())
+        })
+        .await?;
+    Ok((token, expires))
+}
+
+pub async fn end_bearer_session(state: &AppState, headers: &HeaderMap) -> Result<()> {
+    if let Some(token) = bearer_token(headers) {
+        let hash = token_hash(&token);
+        state.db.call(move |c| Ok(c.execute("DELETE FROM sessions WHERE token_hash = ?1", [hash])?)).await?;
+    }
+    Ok(())
+}
+
+pub fn bearer_token(headers: &HeaderMap) -> Option<String> {
+    let v = headers.get(header::AUTHORIZATION)?.to_str().ok()?;
+    let (scheme, token) = v.trim().split_once(' ')?;
+    let token = token.trim();
+    (scheme.eq_ignore_ascii_case("bearer") && !token.is_empty()).then(|| token.to_string())
 }
 
 pub async fn end_session(state: &AppState, headers: &HeaderMap) -> Result<String> {
@@ -173,6 +273,10 @@ impl FromRequestParts<AppState> for AuthUser {
             && session_valid(state, token).await {
                 return Ok(AuthUser);
             }
+        if let Some(token) = bearer_token(&parts.headers)
+            && session_valid(state, token).await {
+                return Ok(AuthUser);
+            }
         let path = parts.uri.path();
         if parts.method == Method::GET && !path.starts_with("/api/") {
             let next = parts.uri.path_and_query().map(|p| p.as_str()).unwrap_or("/");
@@ -230,6 +334,15 @@ mod tests {
         h.insert(header::COOKIE, "a=1; artha_session=abc; b=2".parse().unwrap());
         assert_eq!(cookie_value(&h, SESSION_COOKIE).as_deref(), Some("abc"));
         assert_eq!(cookie_value(&h, "missing"), None);
+    }
+
+    #[test]
+    fn usernames() {
+        assert_eq!(clean_username("  chai "), Some("chai".into()));
+        assert_eq!(clean_username("me@home.lan"), Some("me@home.lan".into()));
+        assert_eq!(clean_username(""), None);
+        assert_eq!(clean_username("two words"), None);
+        assert_eq!(clean_username(&"x".repeat(41)), None);
     }
 
     #[test]

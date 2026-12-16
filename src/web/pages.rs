@@ -36,6 +36,7 @@ fn signed_amount(cents: i64) -> (String, bool) {
 #[template(path = "auth.html")]
 struct AuthTpl {
     setup: bool,
+    username: String,
     error: Option<String>,
     next: String,
     min_len: usize,
@@ -48,6 +49,7 @@ pub struct NextQ {
 
 #[derive(Deserialize)]
 pub struct PasswordForm {
+    username: Option<String>,
     password: String,
     confirm: Option<String>,
     next: Option<String>,
@@ -60,8 +62,8 @@ fn with_cookie(mut resp: Response, cookie: &str) -> Response {
     resp
 }
 
-fn auth_page(setup: bool, error: Option<String>, next: Option<&str>, status: StatusCode) -> WebResult {
-    let tpl = AuthTpl { setup, error, next: auth::safe_next(next), min_len: MIN_PASSWORD_LEN };
+fn auth_page(setup: bool, username: &str, error: Option<String>, next: Option<&str>, status: StatusCode) -> WebResult {
+    let tpl = AuthTpl { setup, username: username.to_string(), error, next: auth::safe_next(next), min_len: MIN_PASSWORD_LEN };
     let mut resp = render(&tpl, false)?;
     *resp.status_mut() = status;
     Ok(resp)
@@ -71,22 +73,29 @@ pub async fn setup_page(State(state): State<AppState>, Query(q): Query<NextQ>) -
     if auth::password_hash(&state).await?.is_some() {
         return Ok(Redirect::to("/login").into_response());
     }
-    auth_page(true, None, q.next.as_deref(), StatusCode::OK)
+    auth_page(true, auth::DEFAULT_USERNAME, None, q.next.as_deref(), StatusCode::OK)
 }
 
 pub async fn setup_submit(State(state): State<AppState>, Form(f): Form<PasswordForm>) -> WebResult {
     if auth::password_hash(&state).await?.is_some() {
         return Ok(Redirect::to("/login").into_response());
     }
+    let typed = f.username.clone().unwrap_or_default();
+    let Some(username) = auth::clean_username(&typed) else {
+        return auth_page(true, &typed, Some(USERNAME_RULE.into()), f.next.as_deref(), StatusCode::BAD_REQUEST);
+    };
     if let Some(err) = password_problem(&f.password, f.confirm.as_deref()) {
-        return auth_page(true, Some(err), f.next.as_deref(), StatusCode::BAD_REQUEST);
+        return auth_page(true, &username, Some(err), f.next.as_deref(), StatusCode::BAD_REQUEST);
     }
+    auth::set_username(&state, &username).await?;
     auth::set_password(&state, &f.password).await?;
     let cookie = auth::start_session(&state).await?;
     Ok(with_cookie(Redirect::to(&auth::safe_next(f.next.as_deref())).into_response(), &cookie))
 }
 
-fn password_problem(password: &str, confirm: Option<&str>) -> Option<String> {
+pub(super) const USERNAME_RULE: &str = "Choose a username: up to 40 letters, digits or . _ - @ (no spaces).";
+
+pub(super) fn password_problem(password: &str, confirm: Option<&str>) -> Option<String> {
     if password.chars().count() < MIN_PASSWORD_LEN {
         return Some(format!("Use at least {MIN_PASSWORD_LEN} characters."));
     }
@@ -100,24 +109,21 @@ pub async fn login_page(State(state): State<AppState>, Query(q): Query<NextQ>) -
     if auth::password_hash(&state).await?.is_none() {
         return Ok(Redirect::to("/setup").into_response());
     }
-    auth_page(false, None, q.next.as_deref(), StatusCode::OK)
+    auth_page(false, "", None, q.next.as_deref(), StatusCode::OK)
 }
 
 pub async fn login_submit(State(state): State<AppState>, Form(f): Form<PasswordForm>) -> WebResult {
-    let Some(phc) = auth::password_hash(&state).await? else {
-        return Ok(Redirect::to("/setup").into_response());
-    };
-    if state.throttle.locked() {
-        return auth_page(false, Some("Too many wrong attempts. Wait 15 minutes and try again.".into()), f.next.as_deref(), StatusCode::TOO_MANY_REQUESTS);
+    let typed = f.username.clone().unwrap_or_default();
+    match auth::check_credentials(&state, &typed, &f.password).await? {
+        auth::Credentials::NoAccount => return Ok(Redirect::to("/setup").into_response()),
+        auth::Credentials::Locked => {
+            return auth_page(false, &typed, Some("Too many wrong attempts. Wait 15 minutes and try again.".into()), f.next.as_deref(), StatusCode::TOO_MANY_REQUESTS);
+        }
+        auth::Credentials::Wrong => {
+            return auth_page(false, &typed, Some("Wrong username or password.".into()), f.next.as_deref(), StatusCode::UNAUTHORIZED);
+        }
+        auth::Credentials::Ok => {}
     }
-    let pw = f.password.clone();
-    let ok = tokio::task::spawn_blocking(move || auth::verify_password(&pw, &phc)).await.unwrap_or(false);
-    if !ok {
-        state.throttle.record_failure();
-        tokio::time::sleep(std::time::Duration::from_millis(400)).await;
-        return auth_page(false, Some("Wrong password.".into()), f.next.as_deref(), StatusCode::UNAUTHORIZED);
-    }
-    state.throttle.reset();
     let cookie = auth::start_session(&state).await?;
     Ok(with_cookie(Redirect::to(&auth::safe_next(f.next.as_deref())).into_response(), &cookie))
 }
@@ -299,14 +305,14 @@ pub async fn home(_: AuthUser, State(state): State<AppState>, headers: HeaderMap
 
 #[derive(Deserialize, Default, Clone)]
 pub struct TxnFilter {
-    q: Option<String>,
-    account: Option<String>,
-    category: Option<String>,
-    from: Option<String>,
-    to: Option<String>,
-    min: Option<String>,
-    max: Option<String>,
-    page: Option<u32>,
+    pub(super) q: Option<String>,
+    pub(super) account: Option<String>,
+    pub(super) category: Option<String>,
+    pub(super) from: Option<String>,
+    pub(super) to: Option<String>,
+    pub(super) min: Option<String>,
+    pub(super) max: Option<String>,
+    pub(super) page: Option<u32>,
 }
 
 /// Filter values echoed back into the form.
@@ -368,7 +374,8 @@ fn page_url(f: &TxnFilter, page: u32) -> String {
     if parts.is_empty() { "/transactions".into() } else { format!("/transactions?{}", parts.join("&")) }
 }
 
-pub async fn transactions(_: AuthUser, State(state): State<AppState>, headers: HeaderMap, Query(f): Query<TxnFilter>) -> WebResult {
+/// SQL `WHERE` clause (empty when no filter) and its values, over `transactions t`.
+pub(super) fn txn_where(f: &TxnFilter) -> (String, Vec<Value>) {
     let mut conds: Vec<String> = vec![];
     let mut vals: Vec<Value> = vec![];
     if let Some(q) = non_empty(&f.q) {
@@ -402,12 +409,17 @@ pub async fn transactions(_: AuthUser, State(state): State<AppState>, headers: H
         conds.push("ABS(t.amount_cents) <= ?".into());
         vals.push(Value::Integer(m.abs()));
     }
-    let filters_active = !conds.is_empty();
     let where_sql = if conds.is_empty() {
         String::new()
     } else {
         format!("WHERE {}", conds.iter().map(|c| c.replace("LIKE ?", "LIKE ? ESCAPE '\\'")).collect::<Vec<_>>().join(" AND "))
     };
+    (where_sql, vals)
+}
+
+pub async fn transactions(_: AuthUser, State(state): State<AppState>, headers: HeaderMap, Query(f): Query<TxnFilter>) -> WebResult {
+    let (where_sql, vals) = txn_where(&f);
+    let filters_active = !where_sql.is_empty();
     let page = f.page.unwrap_or(0);
     let offset = page as i64 * PAGE_SIZE as i64;
 
@@ -583,12 +595,24 @@ pub struct TxnForm {
 }
 
 pub async fn transaction_save(_: AuthUser, State(state): State<AppState>, Path(id): Path<i64>, Form(f): Form<TxnForm>) -> WebResult {
+    let result = save_transaction(&state, id, f.category_id, f.note.clone(), f.hidden.is_some(), f.make_rule.is_some()).await?;
+    match result {
+        None => Ok(not_found()),
+        Some((0, _)) => Ok(redirect_with(&format!("/transactions/{id}"), "Saved.")),
+        Some((n, name)) => Ok(redirect_with(
+            &format!("/transactions/{id}"),
+            &format!("Saved. Rule added; {n} other {} from {name} updated.", if n == 1 { "transaction" } else { "transactions" }),
+        )),
+    }
+}
+
+/// Save a transaction's category, note and hidden flag, optionally making a
+/// merchant rule. `None` = no such transaction; otherwise (other rows the
+/// rule changed, transaction name).
+pub(super) async fn save_transaction(state: &AppState, id: i64, cat: i64, note: Option<String>, hidden: bool, make_rule: bool) -> anyhow::Result<Option<(usize, String)>> {
     let now = crate::db::now_rfc3339();
-    let note: Option<String> = non_empty(&f.note).map(|s| s.chars().take(200).collect());
-    let hidden = f.hidden.is_some();
-    let make_rule = f.make_rule.is_some();
-    let cat = f.category_id;
-    let result = state
+    let note: Option<String> = non_empty(&note).map(|s| s.chars().take(200).collect());
+    state
         .db
         .call(move |c| {
             let tx = c.transaction()?;
@@ -611,15 +635,7 @@ pub async fn transaction_save(_: AuthUser, State(state): State<AppState>, Path(i
             tx.commit()?;
             Ok(Some((others, name)))
         })
-        .await?;
-    match result {
-        None => Ok(not_found()),
-        Some((0, _)) => Ok(redirect_with(&format!("/transactions/{id}"), "Saved.")),
-        Some((n, name)) => Ok(redirect_with(
-            &format!("/transactions/{id}"),
-            &format!("Saved. Rule added; {n} other {} from {name} updated.", if n == 1 { "transaction" } else { "transactions" }),
-        )),
-    }
+        .await
 }
 
 // ------------------------------------------------------------------ accounts
@@ -712,16 +728,24 @@ pub struct ManualForm {
 }
 
 pub async fn manual_account_create(_: AuthUser, State(state): State<AppState>, Form(f): Form<ManualForm>) -> WebResult {
-    let name: String = f.name.trim().chars().take(60).collect();
-    if name.is_empty() || !MANUAL_TYPES.contains(&f.account_type.as_str()) {
-        return Ok(redirect_with("/accounts", "Give the account a name and pick a type."));
+    Ok(match create_manual_account(&state, &f.name, &f.account_type, &f.balance).await? {
+        Ok(id) => redirect_with(&format!("/accounts/{id}"), "Account added."),
+        Err(msg) => redirect_with("/accounts", msg),
+    })
+}
+
+/// Outer error = database failure; inner error = a message for the user.
+pub(super) async fn create_manual_account(state: &AppState, name: &str, account_type: &str, balance: &str) -> anyhow::Result<Result<i64, &'static str>> {
+    let name: String = name.trim().chars().take(60).collect();
+    if name.is_empty() || !MANUAL_TYPES.contains(&account_type) {
+        return Ok(Err("Give the account a name and pick a type."));
     }
-    let Some(balance) = money::parse(&f.balance) else {
-        return Ok(redirect_with("/accounts", "Enter the balance as a number, like 1250.00."));
+    let Some(balance) = money::parse(balance) else {
+        return Ok(Err("Enter the balance as a number, like 1250.00."));
     };
-    let balance = if reports::is_liability(&f.account_type) { balance.abs() } else { balance };
+    let balance = if reports::is_liability(account_type) { balance.abs() } else { balance };
     let now = crate::db::now_rfc3339();
-    let ty = f.account_type.clone();
+    let ty = account_type.to_string();
     let id = state
         .db
         .call(move |c| {
@@ -732,7 +756,7 @@ pub async fn manual_account_create(_: AuthUser, State(state): State<AppState>, F
             Ok(c.last_insert_rowid())
         })
         .await?;
-    Ok(redirect_with(&format!("/accounts/{id}"), "Account added."))
+    Ok(Ok(id))
 }
 
 struct RecentRow {
@@ -831,8 +855,17 @@ pub async fn account_save(_: AuthUser, State(state): State<AppState>, Path(id): 
             None => return Ok(redirect_with(&format!("/accounts/{id}"), "Enter the balance as a number, like 1250.00.")),
         },
     };
+    if !update_account(&state, id, name, balance, hidden).await? {
+        return Ok(not_found());
+    }
+    Ok(redirect_with(&format!("/accounts/{id}"), "Saved."))
+}
+
+/// Hide/show any account; rename and set the balance of manual ones only.
+/// `false` = no such account.
+pub(super) async fn update_account(state: &AppState, id: i64, name: Option<String>, balance: Option<i64>, hidden: bool) -> anyhow::Result<bool> {
     let now = crate::db::now_rfc3339();
-    let found = state
+    state
         .db
         .call(move |c| {
             let row: Option<(bool, String)> =
@@ -850,11 +883,7 @@ pub async fn account_save(_: AuthUser, State(state): State<AppState>, Path(id): 
             }
             Ok(true)
         })
-        .await?;
-    if !found {
-        return Ok(not_found());
-    }
-    Ok(redirect_with(&format!("/accounts/{id}"), "Saved."))
+        .await
 }
 
 pub async fn account_delete(_: AuthUser, State(state): State<AppState>, Path(id): Path<i64>) -> WebResult {
@@ -1151,6 +1180,7 @@ pub async fn sync_now(_: AuthUser, State(state): State<AppState>) -> WebResult {
 #[template(path = "settings.html")]
 struct SettingsTpl {
     chrome: Chrome,
+    username: String,
     bank_summary: String,
     push_enabled: bool,
     push_topic: String,
@@ -1207,6 +1237,7 @@ pub async fn settings(_: AuthUser, State(state): State<AppState>, headers: Heade
     let chrome = chrome(&state, "settings", &headers).await?;
     let flash = chrome.flash.is_some();
     let tpl = SettingsTpl {
+        username: auth::username(&state).await?,
         bank_summary,
         push_enabled: state.notifier.enabled(),
         push_topic: state.cfg.ntfy.as_ref().map(|n| n.topic.clone()).unwrap_or_default(),
@@ -1244,11 +1275,29 @@ pub async fn change_password(_: AuthUser, State(state): State<AppState>, Form(f)
     Ok(with_cookie(redirect_with("/settings", "Password changed. Other devices are signed out."), &cookie))
 }
 
+#[derive(Deserialize)]
+pub struct UsernameForm {
+    current: String,
+    username: String,
+}
+
+pub async fn change_username(_: AuthUser, State(state): State<AppState>, Form(f): Form<UsernameForm>) -> WebResult {
+    let Some(phc) = auth::password_hash(&state).await? else { return Ok(Redirect::to("/setup").into_response()) };
+    let current = f.current.clone();
+    let ok = tokio::task::spawn_blocking(move || auth::verify_password(&current, &phc)).await.unwrap_or(false);
+    if !ok {
+        return Ok(redirect_with("/settings", "Current password is wrong; nothing changed."));
+    }
+    let Some(name) = auth::clean_username(&f.username) else { return Ok(redirect_with("/settings", USERNAME_RULE)) };
+    auth::set_username(&state, &name).await?;
+    Ok(redirect_with("/settings", &format!("Username changed to {name}.")))
+}
+
 pub async fn test_push(_: AuthUser, State(state): State<AppState>) -> WebResult {
     let push = Push {
         title: "Test notification".into(),
         message: "Notifications from Arthaśāstṛ reach this device.".into(),
-        click: Some(format!("{}/digests", state.cfg.public_url)),
+        click: Some(format!("{}/digests", state.cfg.notify_link_base)),
         priority: 3,
         tags: vec!["white_check_mark"],
     };

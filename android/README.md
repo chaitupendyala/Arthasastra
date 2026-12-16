@@ -1,0 +1,64 @@
+# Arthaśāstṛ for Android
+
+A native app for the Arthaśāstṛ server, in Kotlin and Jetpack Compose. It
+follows your phone's light or dark setting and has two home-screen widgets.
+
+- **Home**: net worth, this month's spent / income / left, spending by
+  category (tap one to see its transactions), bills coming up, paychecks,
+  and earlier months.
+- **Activity**: every transaction grouped by day, with search; pull to
+  refresh, and more load as you scroll.
+- **Transaction**: change the category (optionally as a rule for that
+  merchant), add a note, hide it from totals.
+- **Accounts**: net worth by group; hide accounts; add, edit and delete
+  manual accounts.
+- **Updates**: each sync's new transactions, grouped by account.
+- **Settings**: who you're signed in as, Sync now, category rules, sign out
+  or switch servers. Linking banks opens the website.
+
+## Install
+
+Get the APK from the repository's
+[latest release](https://github.com/chaitupendyala/Arthasastra/releases/latest).
+On first launch, enter your server address
+(`https://<pi-name>.<your-tailnet>.ts.net`), username and password. On a new
+server, the app creates the account. The phone needs Tailscale connected
+(see the main README).
+
+## Build it yourself
+
+Open this `android` folder in Android Studio (**File → Open**) and press
+**Run**, or from a terminal:
+
+```sh
+./gradlew assembleDebug        # app/build/outputs/apk/debug/app-debug.apk
+```
+
+The toolchain is AGP 9, Kotlin 2.3 and Gradle 9.1, with JDK 17 or newer.
+Release builds are signed with the key in the `ARTHA_KEYSTORE*` environment
+variables (see `app/build.gradle.kts`), or the debug key without them.
+
+## Widgets
+
+Long-press the home screen → **Widgets** → **Arthaśāstṛ**:
+
+- **Net worth and this month**: net worth, spent, income, left.
+- **Recent transactions**: the latest five; tap one to open it.
+
+They refresh about every 30 minutes, whenever you open the app, and after
+any change you make in it. If the server can't be reached they keep the last
+numbers and say when those are from.
+
+## Notifications
+
+Notifications come from the ntfy app. With `ARTHA_NOTIFY_OPENS=app` on the
+server, their links are `arthasastra://open/digests/<id>` and tapping one
+opens this app on that update.
+
+## Sign-in
+
+`POST /api/v1/login` returns a token that lasts a year. The app keeps it
+encrypted with an Android Keystore key and sends it as
+`Authorization: Bearer …`. Changing your password on the website signs the
+app out. App backups are off (`allowBackup="false"`), so the token never
+leaves the phone. Release builds only talk HTTPS.
