@@ -31,6 +31,33 @@
   {% if let Some(note) = prev_note %}<p class="muted small">{{ note }}</p>{% endif %}
 </section>
 
+{% if has_accounts %}
+<section class="card budgets">
+  <div class="card-head"><h2>Budgets</h2><a class="pill" href="/budgets">{% if budgets.any %}Edit{% else %}Set up{% endif %}</a></div>
+  {% if !budgets.any %}
+    <p class="muted">Give categories a monthly limit and this shows what's left in each, and whether you're spending faster than the month allows.</p>
+  {% else %}
+  <div class="budget-total">
+    <div class="cat-line"><span class="grow big{% if budgets.status == "over" %} neg{% endif %}">{{ budgets.headline }}</span></div>
+    <div class="bar paced"><span class="fill-{{ budgets.status }}" style="width: {{ budgets.pct }}%"></span>{% if let Some(p) = budgets.pace_pct %}<i class="pace" style="left: {{ p }}%" title="Where spending would be at an even pace"></i>{% endif %}</div>
+    <p class="muted small">{{ budgets.detail }}</p>
+  </div>
+  <ul class="cats">
+    {% for b in budgets.rows %}
+    <li>
+      <a href="/transactions?category={{ b.id }}&amp;from={{ month_from }}&amp;to={{ month_to }}">
+        <div class="cat-line"><span class="dot" style="background: {{ b.color }}"></span><span class="grow">{{ b.name }}</span><span class="amt b-{{ b.status }}">{{ b.headline }}</span></div>
+        <div class="bar thin paced"><span class="fill-{{ b.status }}" style="width: {{ b.pct }}%"></span>{% if let Some(p) = b.pace_pct %}<i class="pace" style="left: {{ p }}%"></i>{% endif %}</div>
+        <div class="muted small b-detail">{{ b.detail }}</div>
+      </a>
+    </li>
+    {% endfor %}
+  </ul>
+  {% if let Some(u) = budgets.unbudgeted %}<p class="muted small">{{ u }}</p>{% endif %}
+  {% endif %}
+</section>
+{% endif %}
+
 <section class="card">
   <h2>Where it went</h2>
   {% if categories.is_empty() %}

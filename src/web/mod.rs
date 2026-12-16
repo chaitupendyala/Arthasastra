@@ -1,6 +1,7 @@
 //! HTTP layer: router, shared page chrome, errors, security headers.
 
 mod api;
+mod budget_pages;
 pub mod fmt;
 mod pages;
 mod v1;
@@ -33,6 +34,7 @@ pub fn router(state: AppState) -> Router {
         .route("/login", get(pages::login_page).post(pages::login_submit))
         .route("/logout", post(pages::logout))
         .route("/", get(pages::home))
+        .route("/budgets", get(budget_pages::budgets_page).post(budget_pages::budgets_save))
         .route("/transactions", get(pages::transactions))
         .route("/transactions/{id}", get(pages::transaction_page).post(pages::transaction_save))
         .route("/accounts", get(pages::accounts))
@@ -62,6 +64,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/summary", get(v1::summary))
         .route("/api/v1/widget", get(v1::widget))
         .route("/api/v1/categories", get(v1::categories))
+        .route("/api/v1/budgets", get(v1::budgets))
+        .route("/api/v1/budgets/{id}", post(v1::budget_save))
         .route("/api/v1/transactions", get(v1::transactions))
         .route("/api/v1/transactions/{id}", get(v1::transaction).post(v1::transaction_save))
         .route("/api/v1/accounts", get(v1::accounts).post(v1::account_create))

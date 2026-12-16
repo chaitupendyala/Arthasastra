@@ -87,6 +87,28 @@ private fun HomeContent(s: Summary, onMonth: (String?) -> Unit) {
             }
         }
 
+        s.budgets?.let { b ->
+            item { SectionTitle("Budgets", if (b.any) Money.leftOrOver(b.totalLeft) else null) }
+            if (!b.any) {
+                item {
+                    ListRow(onClick = { nav.open(Screen.Budgets) }) {
+                        TwoLines("Set monthly limits", "See what's left in each category, and whether you're spending faster than the month allows.")
+                        Tag("Set up", c.accent)
+                    }
+                }
+            } else {
+                item { BudgetTotal(b) }
+                items(b.items, key = { "bud${it.categoryId}" }) { line ->
+                    BudgetRow(line) { nav.open(Screen.Activity(monthScope.copy(categoryId = line.categoryId, categoryLabel = line.name))) }
+                }
+                item {
+                    TextButton(onClick = { nav.open(Screen.Budgets) }, modifier = Modifier.padding(horizontal = 4.dp)) {
+                        Text("Edit budgets", color = c.accent)
+                    }
+                }
+            }
+        }
+
         item { SectionTitle("Spending", Money.fmt(s.spent)) }
         if (s.categories.isEmpty()) item { EmptyView("No spending this month yet.") }
         val max = s.categories.maxOfOrNull { it.cents }?.coerceAtLeast(1) ?: 1

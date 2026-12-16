@@ -70,6 +70,14 @@ async fn demo_server() {
     h.post_form("/accounts/manual", &[("name", "Fidelity 401(k)"), ("account_type", "investment"), ("balance", "48210.55")]).await;
     h.post_form("/accounts/manual", &[("name", "Cash"), ("account_type", "depository"), ("balance", "240")]).await;
 
+    // A few budgets so the home page and the widget have something to show.
+    let budgets: Vec<(String, &str)> = [("Groceries", "300"), ("Restaurants & coffee", "150"), ("Shopping", "120"), ("Transportation", "100"), ("Entertainment", "40")]
+        .into_iter()
+        .map(|(name, limit)| (format!("limit_{}", h.query_i64(&format!("SELECT id FROM categories WHERE name = '{name}'"))), limit))
+        .collect();
+    let form: Vec<(&str, &str)> = budgets.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    h.post_form("/budgets", &form).await;
+
     println!("DEMO_URL={}", h.base);
     std::fs::write("/tmp/demo_url", &h.base).unwrap();
     tokio::time::sleep(std::time::Duration::from_secs(900)).await;

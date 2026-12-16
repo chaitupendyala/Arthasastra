@@ -206,3 +206,63 @@ async fn first_run_from_the_app() {
     let r = http.post(h.url("/api/v1/login")).json(&json!({"username": "chaitanya", "password": "a long passphrase"})).send().await.unwrap();
     assert_eq!(r.status(), 200);
 }
+
+#[tokio::test]
+async fn budgets_api_widget_and_pages() {
+    let h = start(&[]).await;
+    h.sign_up().await;
+    seed(&h);
+    let http = Client::new();
+    let r = http.post(h.url("/api/v1/login")).json(&json!({"username": "admin", "password": "a long passphrase"})).send().await.unwrap();
+    let app = App { base: h.base.clone(), http, token: r.json::<Value>().await.unwrap()["token"].as_str().unwrap().into() };
+    let cat = |name: &str| h.query_i64(&format!("SELECT id FROM categories WHERE name = '{name}'"));
+    let (groceries, coffee, pay) = (cat("Groceries"), cat("Restaurants & coffee"), cat("Paycheck"));
+    let n_expense = h.query_i64("SELECT count(*) FROM categories WHERE kind = 'expense'");
+
+    // Every spending category is listed, none budgeted yet.
+    let b = app.get("/api/v1/budgets").await;
+    assert_eq!(b["any"], false);
+    assert_eq!(b["items"].as_array().unwrap().len() as i64, n_expense);
+    assert_eq!(app.get("/api/v1/widget").await["budgets"]["items"].as_array().unwrap().len(), 0);
+
+    // Set one from the app.
+    let r = app.send(reqwest::Method::POST, &format!("/api/v1/budgets/{groceries}"), Some(json!({"limit": "100", "rollover": true}))).await;
+    assert_eq!(r.status(), 200);
+    let b: Value = r.json().await.unwrap();
+    let g = &b["items"][0];
+    assert_eq!((g["category_id"].as_i64(), g["limit_cents"].as_i64(), g["spent_cents"].as_i64(), g["left_cents"].as_i64()), (Some(groceries), Some(10000), Some(8000), Some(2000)));
+    assert_eq!(g["rollover"], true);
+    assert_eq!(b["total"]["left_cents"], 2000);
+    assert_eq!(app.send(reqwest::Method::POST, &format!("/api/v1/budgets/{groceries}"), Some(json!({"limit": "abc"}))).await.status(), 400);
+    assert_eq!(app.send(reqwest::Method::POST, &format!("/api/v1/budgets/{pay}"), Some(json!({"limit": "5"}))).await.status(), 400);
+    assert_eq!(app.send(reqwest::Method::POST, "/api/v1/budgets/99999", Some(json!({"limit": "5"}))).await.status(), 404);
+
+    // The widget and the app's home get only budgeted categories.
+    let w = app.get("/api/v1/widget").await;
+    assert_eq!(w["budgets"]["items"].as_array().unwrap().len(), 1);
+    assert_eq!(w["budgets"]["items"][0]["name"], "Groceries");
+    assert_eq!(app.get("/api/v1/summary").await["budgets"]["any"], true);
+
+    // The website: the edit page shows the limit; saving the form sets another.
+    let page = h.get_ok("/budgets").await;
+    assert!(page.contains(&format!("name=\"limit_{groceries}\" id=\"limit_{groceries}\" value=\"100\"")), "{page}");
+    let (gk, ck, cr) = (format!("limit_{groceries}"), format!("limit_{coffee}"), format!("rollover_{groceries}"));
+    let r = h.post_form("/budgets", &[(gk.as_str(), "100"), (cr.as_str(), "1"), (ck.as_str(), "abc")]).await;
+    assert_eq!(r.status(), 303);
+    assert_eq!(h.query_i64(&format!("SELECT count(*) FROM budgets WHERE category_id = {coffee}")), 0, "a bad field saves nothing");
+    let r = h.post_form("/budgets", &[(gk.as_str(), "100"), (cr.as_str(), "1"), (ck.as_str(), "10")]).await;
+    assert_eq!(r.status(), 303);
+    assert_eq!(r.headers()["location"], "/");
+    let home = h.get_ok("/").await;
+    assert!(home.contains("$20 left"), "groceries");
+    assert!(home.contains("$4 over"), "coffee: $13.50 of $10");
+    assert!(h.get_ok("/settings").await.contains("href=\"/budgets\""));
+
+    // Clearing a field removes that budget.
+    let r = h.post_form("/budgets", &[(gk.as_str(), ""), (ck.as_str(), "10")]).await;
+    assert_eq!(r.status(), 303);
+    let b = app.get("/api/v1/budgets").await;
+    let g = b["items"].as_array().unwrap().iter().find(|i| i["category_id"] == groceries).unwrap().clone();
+    assert!(g["limit_cents"].is_null());
+    assert_eq!(g["rollover"], false);
+}

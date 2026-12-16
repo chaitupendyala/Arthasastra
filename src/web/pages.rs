@@ -192,6 +192,7 @@ struct HomeTpl {
     recurring_total: String,
     accounts: Vec<AcctRow>,
     last_sync: String,
+    budgets: super::budget_pages::BudgetCard,
 }
 
 #[derive(Deserialize)]
@@ -209,9 +210,10 @@ pub async fn home(_: AuthUser, State(state): State<AppState>, headers: HeaderMap
     let first = q.month.as_deref().and_then(parse_month).filter(|d| *d <= current).unwrap_or(current);
     let prev_first = first - Months::new(1);
 
-    let (summary, prev, inputs, paychecks, accounts, last_sync) = state
+    let (summary, prev, inputs, paychecks, accounts, last_sync, month_budgets) = state
         .db
         .call(move |c| {
+            let month_budgets = crate::budgets::month_budgets(c, first, today)?;
             let summary = reports::month_summary(c, first)?;
             let prev = reports::month_summary(c, prev_first)?;
             let inputs = reports::recurring_inputs(c, today - Duration::days(400))?;
@@ -219,7 +221,7 @@ pub async fn home(_: AuthUser, State(state): State<AppState>, headers: HeaderMap
             let accounts = reports::accounts(c)?;
             let last_sync: Option<String> =
                 c.query_row("SELECT MAX(finished_at) FROM sync_runs WHERE status IN ('ok', 'partial')", [], |r| r.get(0))?;
-            Ok((summary, prev, inputs, paychecks, accounts, last_sync))
+            Ok((summary, prev, inputs, paychecks, accounts, last_sync, month_budgets))
         })
         .await?;
 
@@ -296,6 +298,7 @@ pub async fn home(_: AuthUser, State(state): State<AppState>, headers: HeaderMap
             })
             .collect(),
         last_sync: last_sync.map(|t| ago(&t, state.now(), state.cfg.timezone)).unwrap_or_else(|| "never".into()),
+        budgets: super::budget_pages::card(&month_budgets),
         chrome,
     };
     render(&tpl, flash)

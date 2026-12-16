@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Budgets · Arthaśāstṛ{% endblock %}
+{% block header %}
+<a class="head-back" href="/" aria-label="Back to Home"><svg><use href="#i-back"/></svg></a>
+<div class="head-title"><h1>Budgets</h1><p>{{ total }} a month across your limits</p></div>
+{% endblock %}
+{% block content %}
+<p class="intro muted">Set a monthly limit for any spending category; leave it empty for no limit. A limit repeats every month, and a change applies from {{ month_label }} on, so past months keep theirs. With <strong>Roll over</strong>, what a category leaves unspent carries into next month and overspending comes out of it.</p>
+
+<form method="post" action="/budgets" class="budget-form">
+  <ul class="rows">
+    {% for r in rows %}
+    <li class="budget-edit">
+      <div class="grow">
+        <div class="cat-line"><span class="dot" style="background: {{ r.color }}"></span><span class="grow">{{ r.name }}</span></div>
+        {% if let Some(s) = r.status %}
+        <div class="muted small"><span class="b-{{ s.status }}">{{ s.headline }}</span> · {{ s.detail }}</div>
+        {% else %}
+        <div class="muted small">{{ r.spent }} spent in {{ month_label }}{% if let Some(a) = r.average %} · avg {{ a }}/mo{% endif %}</div>
+        {% endif %}
+        <div class="budget-opts">
+          <label class="check"><input type="checkbox" name="rollover_{{ r.id }}" value="1"{% if r.rollover %} checked{% endif %}> Roll over</label>
+          {% if r.average.is_some() %}<button type="button" class="small-btn" data-fill="limit_{{ r.id }}" data-value="{{ r.average_value }}">Use 3-month avg</button>{% endif %}
+        </div>
+      </div>
+      <label class="limit">Limit<input type="text" name="limit_{{ r.id }}" id="limit_{{ r.id }}" value="{{ r.value }}" inputmode="decimal" placeholder="None" autocomplete="off"></label>
+    </li>
+    {% endfor %}
+  </ul>
+  <div class="stack"><button class="primary wide" type="submit">Save budgets</button></div>
+</form>
+{% endblock %}
