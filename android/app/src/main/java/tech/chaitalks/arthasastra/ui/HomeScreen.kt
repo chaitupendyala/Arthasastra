@@ -34,13 +34,13 @@ import java.time.YearMonth
 fun HomeScreen() {
     var month by remember { mutableStateOf<String?>(null) }
     val loader = rememberLoader(month) { it.summary(month) }
-    val c = LocalArtha.current
     Column(Modifier.fillMaxSize()) {
         Header("Home") {
             loader.data?.let {
                 Text(
-                    Money.whole(it.netWorth.total), fontSize = 17.sp, fontWeight = FontWeight.Bold,
-                    color = if (it.netWorth.total < 0) c.neg else c.text,
+                    masked(Money.whole(it.netWorth.total)), fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                    color = signColor(it.netWorth.total),
+                    modifier = Modifier.togglesAmounts().padding(vertical = 8.dp),
                 )
             }
         }
@@ -75,20 +75,20 @@ private fun HomeContent(s: Summary, onMonth: (String?) -> Unit) {
         }
         item {
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Stat("Spent", Money.fmt(s.spent), c.text, Modifier.weight(1f)) { nav.open(Screen.Activity(monthScope)) }
-                Stat("Income", Money.fmt(s.income), c.pos, Modifier.weight(1f)) { nav.open(Screen.Activity(monthScope)) }
-                Stat("Left", Money.fmt(s.left), if (s.left < 0) c.neg else c.text, Modifier.weight(1f))
+                Stat("Spent", Money.fmt(s.spent), c.text, Modifier.weight(1f))
+                Stat("Income", Money.fmt(s.income), c.pos, Modifier.weight(1f))
+                Stat("Left", Money.fmt(s.left), signColor(s.left), Modifier.weight(1f))
             }
             if (s.prevSpent != 0L) {
                 Text(
-                    "${Money.fmt(s.prevSpent)} spent in ${YearMonth.parse(s.prevMonth).month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.US)}.",
+                    "${masked(Money.fmt(s.prevSpent))} spent in ${YearMonth.parse(s.prevMonth).month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.US)}.",
                     color = c.muted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 )
             }
         }
 
         s.budgets?.let { b ->
-            item { SectionTitle("Budgets", if (b.any) Money.leftOrOver(b.totalLeft) else null) }
+            item { SectionTitle("Budgets", if (b.any) masked(Money.leftOrOver(b.totalLeft)) else null) }
             if (!b.any) {
                 item {
                     ListRow(onClick = { nav.open(Screen.Budgets) }) {
@@ -109,7 +109,7 @@ private fun HomeContent(s: Summary, onMonth: (String?) -> Unit) {
             }
         }
 
-        item { SectionTitle("Spending", Money.fmt(s.spent)) }
+        item { SectionTitle("Spending", masked(Money.fmt(s.spent))) }
         if (s.categories.isEmpty()) item { EmptyView("No spending this month yet.") }
         val max = s.categories.maxOfOrNull { it.cents }?.coerceAtLeast(1) ?: 1
         items(s.categories, key = { "cat${it.id}" }) { cat ->
@@ -123,7 +123,7 @@ private fun HomeContent(s: Summary, onMonth: (String?) -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Dot(hexColor(cat.color))
                     Text(cat.name, fontSize = 15.sp, color = c.text, modifier = Modifier.weight(1f).padding(start = 10.dp))
-                    Text(Money.fmt(cat.cents), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.text)
+                    Text(masked(Money.fmt(cat.cents)), fontSize = 15.sp, fontWeight = FontWeight.Bold, color = c.text)
                     Text(share, fontSize = 13.sp, color = c.muted)
                 }
                 Spacer(Modifier.height(6.dp))
@@ -131,13 +131,13 @@ private fun HomeContent(s: Summary, onMonth: (String?) -> Unit) {
             }
         }
 
-        item { SectionTitle("Coming up", "${Money.fmt(s.recurringMonthly)}/mo") }
+        item { SectionTitle("Coming up", "${masked(Money.fmt(s.recurringMonthly))}/mo") }
         if (s.recurring.isEmpty()) item { EmptyView("No recurring bills found yet.") }
         items(s.recurring.sortedBy { it.nextDate }) { r ->
             val soon = Dates.daysUntil(r.nextDate) <= 7
             ListRow {
                 TwoLines(r.name, "${r.frequency} · ${Dates.short(r.nextDate)} (${Dates.until(r.nextDate)})")
-                Text(Money.fmt(r.typicalCents), fontWeight = FontWeight.Bold, color = if (soon) c.warn else c.text)
+                Text(masked(Money.fmt(r.typicalCents)), fontWeight = FontWeight.Bold, color = if (soon) c.warn else c.text)
             }
         }
 
@@ -146,7 +146,7 @@ private fun HomeContent(s: Summary, onMonth: (String?) -> Unit) {
         items(s.paychecks) { p ->
             ListRow {
                 TwoLines(p.name, "${Dates.dayLabel(p.date)} · ${p.account}")
-                Text("+${Money.fmt(p.cents)}", fontWeight = FontWeight.Bold, color = c.pos)
+                Text(masked("+${Money.fmt(p.cents)}"), fontWeight = FontWeight.Bold, color = c.pos)
             }
         }
 
@@ -160,14 +160,10 @@ private fun HomeContent(s: Summary, onMonth: (String?) -> Unit) {
 }
 
 @Composable
-private fun Stat(label: String, value: String, color: Color, modifier: Modifier, onClick: (() -> Unit)? = null) {
+private fun Stat(label: String, value: String, color: Color, modifier: Modifier) {
     val c = LocalArtha.current
-    Column(
-        modifier
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(vertical = 8.dp),
-    ) {
+    Column(modifier.togglesAmounts().padding(vertical = 8.dp)) {
         Text(label, fontSize = 13.sp, color = c.muted)
-        Text(value, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = color, maxLines = 1)
+        Text(masked(value), fontSize = 19.sp, fontWeight = FontWeight.ExtraBold, color = color, maxLines = 1)
     }
 }

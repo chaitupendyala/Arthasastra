@@ -13,6 +13,8 @@ Read how I built it: [Self-Hosted Expense Tracker on a Raspberry Pi with Plaid a
   and recurring bills and subscriptions.
 - Monthly budgets per category, with optional rollover, a pace check
   ("spending faster than the month allows") and alerts at 80% and over.
+- Showing someone the app? Tap net worth, spent, income or left over and the
+  amounts on Home, Accounts and Budgets turn into `***` until you tap again.
 - Recategorise transactions, add rules and notes, track manual accounts
   (a house, a car, cash).
 - Paid for everyone? Upload the bill, pick who had what, and only your share

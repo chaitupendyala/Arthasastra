@@ -96,13 +96,13 @@ fun BudgetRow(b: BudgetLine, onClick: () -> Unit) {
             Dot(hexColor(b.color))
             Text(b.name, fontSize = 15.sp, color = c.text, modifier = Modifier.weight(1f).padding(start = 10.dp))
             Text(
-                Money.leftOrOver(b.left), fontSize = 15.sp, fontWeight = FontWeight.Bold,
+                masked(Money.leftOrOver(b.left)), fontSize = 15.sp, fontWeight = FontWeight.Bold,
                 color = when (b.status) { "over" -> c.neg; "ahead" -> c.warn; else -> c.text },
             )
         }
         Spacer(Modifier.height(4.dp))
         BudgetBar(b.usedPct, b.pacePct, b.status)
-        Text(budgetDetail(b), fontSize = 13.sp, color = c.muted)
+        Text(masked(budgetDetail(b)), fontSize = 13.sp, color = c.muted)
     }
 }
 
@@ -112,13 +112,13 @@ fun BudgetTotal(b: Budgets) {
     val c = LocalArtha.current
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
         Text(
-            Money.leftOrOver(b.totalLeft), fontSize = 23.sp, fontWeight = FontWeight.ExtraBold,
+            masked(Money.leftOrOver(b.totalLeft)), fontSize = 23.sp, fontWeight = FontWeight.ExtraBold,
             color = if (b.totalStatus == "over") c.neg else c.text,
         )
         Spacer(Modifier.height(6.dp))
         BudgetBar(b.totalPct, b.totalPacePct, b.totalStatus, height = 8.dp)
         val days = if (b.isCurrentMonth && b.daysLeft > 0) " · ${b.daysLeft} ${if (b.daysLeft == 1) "day" else "days"} left" else ""
-        Text("${Money.whole(b.totalSpent)} of ${Money.whole(b.totalAvailable)} spent$days", fontSize = 13.sp, color = c.muted)
+        Text("${masked("${Money.whole(b.totalSpent)} of ${Money.whole(b.totalAvailable)}")} spent$days", fontSize = 13.sp, color = c.muted)
     }
 }
 
@@ -154,7 +154,7 @@ private fun BudgetsBody(b: Budgets, onEdit: (BudgetLine) -> Unit) {
         }
         if (budgeted.isNotEmpty()) {
             item { BudgetTotal(b) }
-            item { SectionTitle("With a limit", "${Money.whole(budgeted.sumOf { it.limit ?: 0L })}/mo") }
+            item { SectionTitle("With a limit", "${masked(Money.whole(budgeted.sumOf { it.limit ?: 0L }))}/mo") }
             items(budgeted, key = { "b${it.categoryId}" }) { line ->
                 BudgetRow(line) { onEdit(line) }
                 HorizontalDivider(color = c.line)
@@ -165,7 +165,7 @@ private fun BudgetsBody(b: Budgets, onEdit: (BudgetLine) -> Unit) {
             val avg = if (line.average > 0) " · avg ${Money.whole(line.average)}/mo" else ""
             ListRow(onClick = { onEdit(line) }) {
                 Dot(hexColor(line.color))
-                TwoLines(line.name, "${Money.whole(line.spent.coerceAtLeast(0))} this month$avg")
+                TwoLines(line.name, masked("${Money.whole(line.spent.coerceAtLeast(0))} this month$avg"))
                 Tag("Set limit", c.accent)
             }
         }

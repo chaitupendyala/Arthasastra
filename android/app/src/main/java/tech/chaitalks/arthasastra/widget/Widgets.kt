@@ -92,11 +92,11 @@ object Widgets {
                         prefs.getString(KEY_CACHE, null)?.let { runCatching { WidgetData.from(JSONObject(it)) }.getOrNull() }
                     }
                 }
-                snapIds.forEach { manager.updateAppWidget(it, snapshotViews(app, data, status)) }
+                snapIds.forEach { manager.updateAppWidget(it, snapshotViews(app, data, status, session.hideAmounts)) }
                 recentIds.forEach { manager.updateAppWidget(it, recentViews(app, data, status)) }
                 budgetIds.forEach { id ->
                     val rows = budgetRowsFor(manager.getAppWidgetOptions(id))
-                    manager.updateAppWidget(id, budgetViews(app, data, status, rows))
+                    manager.updateAppWidget(id, budgetViews(app, data, status, rows, session.hideAmounts))
                 }
             } finally {
                 pending?.finish()
@@ -121,7 +121,9 @@ object Widgets {
         else -> "Updated ${Dates.clock(data.asOf)}"
     }
 
-    private fun snapshotViews(context: Context, data: WidgetData?, status: String?): RemoteViews {
+    private fun shown(amount: String, hide: Boolean) = if (hide) Money.HIDDEN else amount
+
+    private fun snapshotViews(context: Context, data: WidgetData?, status: String?, hide: Boolean): RemoteViews {
         val v = RemoteViews(context.packageName, R.layout.widget_snapshot)
         v.setOnClickPendingIntent(R.id.widget_root, openApp(context))
         if (data == null) {
@@ -130,12 +132,12 @@ object Widgets {
             v.setTextViewText(R.id.income, "—")
             v.setTextViewText(R.id.left, "—")
         } else {
-            v.setTextViewText(R.id.net_worth, Money.whole(data.netWorth))
+            v.setTextViewText(R.id.net_worth, shown(Money.whole(data.netWorth), hide))
             v.setTextViewText(R.id.month_label, "${data.monthLabel} so far")
-            v.setTextViewText(R.id.spent, Money.whole(data.spent))
-            v.setTextViewText(R.id.income, Money.whole(data.income))
-            v.setTextViewText(R.id.left, Money.whole(data.left))
-            v.setTextColor(R.id.left, if (data.left < 0) NEG else TEXT)
+            v.setTextViewText(R.id.spent, shown(Money.whole(data.spent), hide))
+            v.setTextViewText(R.id.income, shown(Money.whole(data.income), hide))
+            v.setTextViewText(R.id.left, shown(Money.whole(data.left), hide))
+            v.setTextColor(R.id.left, if (data.left < 0 && !hide) NEG else TEXT)
         }
         v.setTextViewText(R.id.footer, footer(data, status))
         return v
@@ -194,7 +196,7 @@ object Widgets {
         else -> POS
     }
 
-    private fun budgetViews(context: Context, data: WidgetData?, status: String?, maxRows: Int): RemoteViews {
+    private fun budgetViews(context: Context, data: WidgetData?, status: String?, maxRows: Int, hide: Boolean): RemoteViews {
         val v = RemoteViews(context.packageName, R.layout.widget_budgets)
         v.setOnClickPendingIntent(R.id.widget_root, openApp(context, "/budgets"))
         val b = data?.budgets
@@ -203,10 +205,10 @@ object Widgets {
             v.setTextViewText(R.id.total_left, "")
             v.setTextViewText(R.id.subtitle, data?.monthLabel?.let { "$it so far" } ?: "This month")
         } else {
-            v.setTextViewText(R.id.total_left, Money.leftOrOver(b.totalLeft))
+            v.setTextViewText(R.id.total_left, shown(Money.leftOrOver(b.totalLeft), hide))
             v.setTextColor(R.id.total_left, if (b.totalLeft < 0) NEG else TEXT)
             val days = if (b.daysLeft > 0) " · ${b.daysLeft} ${if (b.daysLeft == 1) "day" else "days"} left" else ""
-            v.setTextViewText(R.id.subtitle, "${Money.whole(b.totalSpent)} of ${Money.whole(b.totalAvailable)}$days")
+            v.setTextViewText(R.id.subtitle, shown("${Money.whole(b.totalSpent)} of ${Money.whole(b.totalAvailable)}", hide) + days)
         }
         BUDGET_ROWS.forEachIndexed { i, (row, dot, name, left, bar) ->
             val line = items.getOrNull(i)
@@ -216,7 +218,7 @@ object Widgets {
                 v.setViewVisibility(row, View.VISIBLE)
                 v.setTextColor(dot, parseColor(line.color))
                 v.setTextViewText(name, line.name)
-                v.setTextViewText(left, Money.leftOrOver(line.left))
+                v.setTextViewText(left, shown(Money.leftOrOver(line.left), hide))
                 v.setTextColor(left, when (line.status) { "over" -> NEG; "ahead" -> WARN; else -> TEXT })
                 v.setProgressBar(bar, 100, line.usedPct.coerceIn(0, 100), false)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

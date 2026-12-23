@@ -10,6 +10,9 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 
 object Money {
+    /** Shown in place of an amount while amounts are hidden. */
+    const val HIDDEN = "***"
+
     /** `$1,234.56`, `-$12.00`. */
     fun fmt(cents: Long): String {
         val f = NumberFormat.getCurrencyInstance(Locale.US)

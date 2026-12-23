@@ -7,21 +7,21 @@
 {% block content %}
 <section class="card summary">
   <div class="kpis">
-    <div class="kpi"><span class="label">Own</span><span class="big pos">{{ assets }}</span></div>
-    <div class="kpi"><span class="label">Owe</span><span class="big neg">{{ liabilities }}</span></div>
-    <div class="kpi"><span class="label">Net worth</span><span class="big{% if net_negative %} neg{% endif %}">{{ net }}</span></div>
+    <button class="kpi" type="button" data-hide-amounts><span class="label">Own</span><span class="big pos"><span class="pv"><span>{{ assets }}</span></span></span></button>
+    <button class="kpi" type="button" data-hide-amounts><span class="label">Owe</span><span class="big neg"><span class="pv"><span>{{ liabilities }}</span></span></span></button>
+    <button class="kpi" type="button" data-hide-amounts><span class="label">Net worth</span><span class="big{% if net_negative %} neg{% endif %}"><span class="pv"><span>{{ net }}</span></span></span></button>
   </div>
 </section>
 
 {% for g in groups %}
 <section>
-  <h2 class="day-head"><span>{{ g.title }}</span><span class="muted">{{ g.total }}</span></h2>
+  <h2 class="day-head"><span>{{ g.title }}</span><span class="muted"><span class="pv"><span>{{ g.total }}</span></span></span></h2>
   <ul class="rows">
     {% for a in g.rows %}
     <li{% if a.hidden %} class="is-hidden"{% endif %}><a class="row-link" href="/accounts/{{ a.id }}">
       <div class="grow"><div>{{ a.label }}{% if a.hidden %} <span class="badge">Hidden</span>{% endif %}{% if a.broken %} <span class="badge warn">Needs sign-in</span>{% endif %}</div>
       <div class="muted small">{{ a.institution }} · {{ a.kind }}</div></div>
-      <span class="amt{% if a.liability %} neg{% endif %}">{{ a.balance }}</span></a></li>
+      <span class="amt{% if a.liability %} neg{% endif %}"><span class="pv"><span>{{ a.balance }}</span></span></span></a></li>
     {% endfor %}
   </ul>
 </section>

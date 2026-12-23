@@ -19,8 +19,8 @@ android {
         targetSdk = 36
         // Bump both for every release: merging a new versionName to main
         // publishes a GitHub release with the APK.
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
     }
 
     signingConfigs {

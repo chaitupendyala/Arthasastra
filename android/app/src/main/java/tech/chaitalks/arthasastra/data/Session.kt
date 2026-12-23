@@ -38,12 +38,20 @@ class Session(context: Context) {
             e.apply()
         }
 
+    /** Show *** in place of amounts, until tapped again. */
+    var hideAmounts: Boolean
+        get() = prefs.getBoolean(KEY_HIDE_AMOUNTS, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_HIDE_AMOUNTS, value).apply()
+        }
+
     val signedIn: Boolean get() = token != null
 
     companion object {
         private const val KEY_SERVER = "server"
         private const val KEY_TOKEN = "token"
         private const val KEY_USERNAME = "username"
+        private const val KEY_HIDE_AMOUNTS = "hide_amounts"
 
         fun normalizeServer(input: String): String {
             var s = input.trim().trimEnd('/')

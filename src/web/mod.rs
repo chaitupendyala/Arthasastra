@@ -24,6 +24,7 @@ pub fn router(state: AppState) -> Router {
         .route("/health", get(health))
         .route("/static/app.css", get(css))
         .route("/static/app.js", get(js))
+        .route("/static/private.js", get(private_js))
         .route("/static/split.js", get(split_js))
         .route("/static/icon.svg", get(icon))
         .route("/static/icon-192.png", get(icon_192))
@@ -109,6 +110,9 @@ async fn css() -> Response {
 }
 async fn js() -> Response {
     asset("text/javascript; charset=utf-8", include_str!("../../static/app.js"))
+}
+async fn private_js() -> Response {
+    asset("text/javascript; charset=utf-8", include_str!("../../static/private.js"))
 }
 async fn split_js() -> Response {
     asset("text/javascript; charset=utf-8", include_str!("../../static/split.js"))

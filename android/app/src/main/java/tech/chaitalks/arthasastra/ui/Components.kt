@@ -42,6 +42,24 @@ import tech.chaitalks.arthasastra.data.parseColor
 
 fun hexColor(hex: String): Color = Color(parseColor(hex))
 
+/** [text], or *** while amounts are hidden. */
+@Composable
+fun masked(text: String): String = if (LocalModel.current.amountsHidden) Money.HIDDEN else text
+
+/** Red for a negative amount, unless amounts are hidden (red would give it away). */
+@Composable
+fun signColor(cents: Long): Color {
+    val c = LocalArtha.current
+    return if (cents < 0 && !LocalModel.current.amountsHidden) c.neg else c.text
+}
+
+/** Tapping hides or shows amounts everywhere. */
+@Composable
+fun Modifier.togglesAmounts(): Modifier {
+    val model = LocalModel.current
+    return clickable(onClickLabel = if (model.amountsHidden) "Show amounts" else "Hide amounts") { model.toggleAmounts() }
+}
+
 /** Top bar of a tab: title on the left, optional content on the right. */
 @Composable
 fun Header(title: String, trailing: @Composable RowScope.() -> Unit = {}) {

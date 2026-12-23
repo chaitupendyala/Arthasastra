@@ -25,6 +25,16 @@ class AppModel(context: Context) {
     var signedIn by mutableStateOf(session.signedIn)
         private set
 
+    /** While true, Home, Accounts, Budgets and the totals widgets show *** for amounts. */
+    var amountsHidden by mutableStateOf(session.hideAmounts)
+        private set
+
+    fun toggleAmounts() {
+        amountsHidden = !amountsHidden
+        session.hideAmounts = amountsHidden
+        Widgets.refresh(appContext)
+    }
+
     fun onSignedIn(server: String, signIn: tech.chaitalks.arthasastra.data.SignIn) {
         session.server = server
         session.username = signIn.username

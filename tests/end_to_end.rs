@@ -359,3 +359,20 @@ async fn new_bank_is_polled_until_two_years_of_history_arrive() {
     assert!(!h.get_ok("/connections").await.contains("Importing history"));
     assert!(h.get_ok("/transactions?q=two+years").await.contains("TWO YEARS AGO"));
 }
+
+#[tokio::test]
+async fn amounts_can_be_hidden() {
+    let h = start(&[]).await;
+    h.sign_up().await;
+    h.post_form("/accounts/manual", &[("name", "Cash"), ("account_type", "depository"), ("balance", "4321.09")]).await;
+    let js = h.get("/static/private.js").await;
+    assert_eq!(js.status(), 200);
+    // Every balance on these pages sits in a mask, so none stays readable.
+    for path in ["/", "/accounts", "/accounts/1"] {
+        let page = h.get_ok(path).await;
+        assert!(page.contains("/static/private.js") && page.contains("data-hide-amounts"), "{path}");
+        let shown = page.matches("$4,321").count();
+        let masked = page.matches("<span class=\"pv\"><span>$4,321").count() + page.matches("<span class=\"pv\"><span id=\"net-worth\">$4,321").count();
+        assert!(shown > 0 && shown == masked, "{path}: {masked} of {shown} masked");
+    }
+}

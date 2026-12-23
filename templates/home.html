@@ -20,15 +20,15 @@
 
 <section class="card summary">
   <div class="kpis">
-    <div class="kpi"><span class="label">Spent</span><span class="big" id="spent">{{ spent }}</span></div>
-    <div class="kpi"><span class="label">Income</span><span class="big pos" id="income">{{ income }}</span></div>
-    <div class="kpi"><span class="label">Left over</span><span class="big{% if left_negative %} neg{% endif %}" id="left">{{ left }}</span></div>
+    <button class="kpi" type="button" data-hide-amounts><span class="label">Spent</span><span class="big" id="spent"><span class="pv"><span>{{ spent }}</span></span></span></button>
+    <button class="kpi" type="button" data-hide-amounts><span class="label">Income</span><span class="big pos" id="income"><span class="pv"><span>{{ income }}</span></span></span></button>
+    <button class="kpi" type="button" data-hide-amounts><span class="label">Left over</span><span class="big{% if left_negative %} neg{% endif %}" id="left"><span class="pv"><span>{{ left }}</span></span></span></button>
   </div>
   <div class="io">
     <div class="io-row"><span>In</span><div class="bar"><span style="width: {{ income_pct }}%" class="fill-in"></span></div></div>
     <div class="io-row"><span>Out</span><div class="bar"><span style="width: {{ spent_pct }}%" class="fill-out"></span></div></div>
   </div>
-  {% if let Some(note) = prev_note %}<p class="muted small">{{ note }}</p>{% endif %}
+  {% if let Some(note) = prev_note %}<p class="muted small"><span class="pv"><span>{{ note }}</span></span></p>{% endif %}
 </section>
 
 {% if has_accounts %}
@@ -38,22 +38,22 @@
     <p class="muted">Give categories a monthly limit and this shows what's left in each, and whether you're spending faster than the month allows.</p>
   {% else %}
   <div class="budget-total">
-    <div class="cat-line"><span class="grow big{% if budgets.status == "over" %} neg{% endif %}">{{ budgets.headline }}</span></div>
+    <div class="cat-line"><span class="grow big{% if budgets.status == "over" %} neg{% endif %}"><span class="pv"><span>{{ budgets.headline }}</span></span></span></div>
     <div class="bar paced"><span class="fill-{{ budgets.status }}" style="width: {{ budgets.pct }}%"></span>{% if let Some(p) = budgets.pace_pct %}<i class="pace" style="left: {{ p }}%" title="Where spending would be at an even pace"></i>{% endif %}</div>
-    <p class="muted small">{{ budgets.detail }}</p>
+    <p class="muted small"><span class="pv"><span>{{ budgets.detail }}</span></span></p>
   </div>
   <ul class="cats">
     {% for b in budgets.rows %}
     <li>
       <a href="/transactions?category={{ b.id }}&amp;from={{ month_from }}&amp;to={{ month_to }}">
-        <div class="cat-line"><span class="dot" style="background: {{ b.color }}"></span><span class="grow">{{ b.name }}</span><span class="amt b-{{ b.status }}">{{ b.headline }}</span></div>
+        <div class="cat-line"><span class="dot" style="background: {{ b.color }}"></span><span class="grow">{{ b.name }}</span><span class="amt b-{{ b.status }}"><span class="pv"><span>{{ b.headline }}</span></span></span></div>
         <div class="bar thin paced"><span class="fill-{{ b.status }}" style="width: {{ b.pct }}%"></span>{% if let Some(p) = b.pace_pct %}<i class="pace" style="left: {{ p }}%"></i>{% endif %}</div>
-        <div class="muted small b-detail">{{ b.detail }}</div>
+        <div class="muted small b-detail"><span class="pv"><span>{{ b.detail }}</span></span></div>
       </a>
     </li>
     {% endfor %}
   </ul>
-  {% if let Some(u) = budgets.unbudgeted %}<p class="muted small">{{ u }}</p>{% endif %}
+  {% if let Some(u) = budgets.unbudgeted %}<p class="muted small"><span class="pv"><span>{{ u }}</span></span></p>{% endif %}
   {% endif %}
 </section>
 {% endif %}
@@ -67,7 +67,7 @@
     {% for c in categories %}
     <li>
       <a href="/transactions?category={{ c.id }}&amp;from={{ month_from }}&amp;to={{ month_to }}">
-        <div class="cat-line"><span class="dot" style="background: {{ c.color }}"></span><span class="grow">{{ c.name }}</span><span class="share">{{ c.share }}</span><span class="amt">{{ c.amount }}</span></div>
+        <div class="cat-line"><span class="dot" style="background: {{ c.color }}"></span><span class="grow">{{ c.name }}</span><span class="share">{{ c.share }}</span><span class="amt"><span class="pv"><span>{{ c.amount }}</span></span></span></div>
         <div class="bar thin"><span style="width: {{ c.pct }}%; background: {{ c.color }}"></span></div>
       </a>
     </li>
@@ -83,20 +83,20 @@
   {% else %}
   <ul class="rows">
     {% for p in paychecks %}
-    <li><div class="grow"><div>{{ p.name }}</div><div class="muted small">{{ p.date }} · {{ p.account }}</div></div><span class="amt pos">+{{ p.amount }}</span></li>
+    <li><div class="grow"><div>{{ p.name }}</div><div class="muted small">{{ p.date }} · {{ p.account }}</div></div><span class="amt pos"><span class="pv"><span>+{{ p.amount }}</span></span></span></li>
     {% endfor %}
   </ul>
   {% endif %}
 </section>
 
 <section class="card">
-  <div class="card-head"><h2>Recurring</h2>{% if !recurring.is_empty() %}<span class="pill">{{ recurring_total }} / month</span>{% endif %}</div>
+  <div class="card-head"><h2>Recurring</h2>{% if !recurring.is_empty() %}<span class="pill"><span class="pv"><span>{{ recurring_total }}</span></span> / month</span>{% endif %}</div>
   {% if recurring.is_empty() %}
     <p class="muted">Subscriptions and bills appear here once they have charged a few times.</p>
   {% else %}
   <ul class="rows">
     {% for r in recurring %}
-    <li><div class="grow"><div>{{ r.name }}</div><div class="muted small">{{ r.frequency }} · next {{ r.next }}{% if r.due_soon %} <span class="soon">({{ r.until }})</span>{% endif %}</div></div><span class="amt">{{ r.amount }}</span></li>
+    <li><div class="grow"><div>{{ r.name }}</div><div class="muted small">{{ r.frequency }} · next {{ r.next }}{% if r.due_soon %} <span class="soon">({{ r.until }})</span>{% endif %}</div></div><span class="amt"><span class="pv"><span>{{ r.amount }}</span></span></span></li>
     {% endfor %}
   </ul>
   {% endif %}
@@ -106,7 +106,7 @@
   <div class="card-head"><h2>Accounts</h2><a class="pill" href="/accounts">Show all</a></div>
   <ul class="rows">
     {% for a in accounts %}
-    <li><a class="row-link" href="/accounts/{{ a.id }}"><div class="grow"><div>{{ a.label }}</div><div class="muted small">{{ a.institution }}</div></div><span class="amt{% if a.liability %} neg{% endif %}">{{ a.balance }}</span></a></li>
+    <li><a class="row-link" href="/accounts/{{ a.id }}"><div class="grow"><div>{{ a.label }}</div><div class="muted small">{{ a.institution }}</div></div><span class="amt{% if a.liability %} neg{% endif %}"><span class="pv"><span>{{ a.balance }}</span></span></span></a></li>
     {% endfor %}
   </ul>
   <p class="muted small">Last synced {{ last_sync }}</p>
