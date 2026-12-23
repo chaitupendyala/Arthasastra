@@ -96,6 +96,13 @@ fun SettingsScreen() {
                 }
             }
 
+            item {
+                ListRow(onClick = { nav.open(Screen.Trends) }) {
+                    TwoLines("Trends", "Spending pace, months, categories and net worth")
+                    Text("›", color = c.muted, fontSize = 22.sp)
+                }
+            }
+
             item { SectionTitle("Category rules", null) }
             val list: List<Rule>? = rules.data
             if (list == null) {
@@ -115,7 +122,7 @@ fun SettingsScreen() {
             item { SectionTitle("Widgets", null) }
             item {
                 Text(
-                    "Long-press your home screen, tap Widgets, and find Arthaśāstṛ. There's a snapshot (net worth and this month), a budgets widget (what's left in each budget) and a recent-transactions widget. They refresh about every 30 minutes and whenever you open the app.",
+                    "Long-press your home screen, tap Widgets, and find Arthaśāstṛ. There's a snapshot (net worth and this month), budgets, recent transactions, and one for each chart in Trends. They refresh about every 30 minutes and whenever you open the app.",
                     color = c.muted, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }

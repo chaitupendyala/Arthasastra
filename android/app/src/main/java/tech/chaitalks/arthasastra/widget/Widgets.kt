@@ -7,6 +7,8 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Build
 import android.net.Uri
 import android.view.View
@@ -17,6 +19,9 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import tech.chaitalks.arthasastra.R
+import tech.chaitalks.arthasastra.chart.ChartColors
+import tech.chaitalks.arthasastra.chart.ChartKind
+import tech.chaitalks.arthasastra.chart.ChartPainter
 import tech.chaitalks.arthasastra.data.Api
 import tech.chaitalks.arthasastra.data.Dates
 import tech.chaitalks.arthasastra.data.Money
@@ -51,6 +56,26 @@ class BudgetWidget : AppWidgetProvider() {
     }
 }
 
+/** One chart from the Trends screen. Each chart is its own widget. */
+abstract class ChartWidget : AppWidgetProvider() {
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+        Widgets.update(context, goAsync())
+    }
+
+    /** The chart is redrawn to fit the new size. */
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) {
+        Widgets.update(context, goAsync())
+    }
+}
+
+class PaceWidget : ChartWidget()
+
+class MonthsWidget : ChartWidget()
+
+class CategoriesWidget : ChartWidget()
+
+class NetWorthWidget : ChartWidget()
+
 /**
  * Fetches `/api/v1/widget` and redraws every placed widget. The last good
  * response is cached, so a widget keeps showing numbers while the phone is
@@ -61,6 +86,13 @@ object Widgets {
     private const val PREFS = "widgets"
     private const val KEY_CACHE = "last"
 
+    private val CHARTS = listOf(
+        ChartKind.PACE to PaceWidget::class.java,
+        ChartKind.MONTHS to MonthsWidget::class.java,
+        ChartKind.CATEGORIES to CategoriesWidget::class.java,
+        ChartKind.NET_WORTH to NetWorthWidget::class.java,
+    )
+
     /** Refresh from anywhere (the app calls this after changes). */
     fun refresh(context: Context) = update(context.applicationContext, null)
 
@@ -70,7 +102,8 @@ object Widgets {
         val snapIds = manager.getAppWidgetIds(ComponentName(app, SnapshotWidget::class.java))
         val recentIds = manager.getAppWidgetIds(ComponentName(app, RecentWidget::class.java))
         val budgetIds = manager.getAppWidgetIds(ComponentName(app, BudgetWidget::class.java))
-        if (snapIds.isEmpty() && recentIds.isEmpty() && budgetIds.isEmpty()) {
+        val chartIds = CHARTS.flatMap { (kind, cls) -> manager.getAppWidgetIds(ComponentName(app, cls)).map { kind to it } }
+        if (snapIds.isEmpty() && recentIds.isEmpty() && budgetIds.isEmpty() && chartIds.isEmpty()) {
             pending?.finish()
             return
         }
@@ -97,6 +130,9 @@ object Widgets {
                 budgetIds.forEach { id ->
                     val rows = budgetRowsFor(manager.getAppWidgetOptions(id))
                     manager.updateAppWidget(id, budgetViews(app, data, status, rows, session.hideAmounts))
+                }
+                chartIds.forEach { (kind, id) ->
+                    manager.updateAppWidget(id, chartViews(app, kind, data, status, manager.getAppWidgetOptions(id), session.hideAmounts))
                 }
             } finally {
                 pending?.finish()
@@ -231,10 +267,50 @@ object Widgets {
         return v
     }
 
+    /** Draws [kind] as a picture sized to the widget. */
+    fun chartViews(context: Context, kind: ChartKind, data: WidgetData?, status: String?, options: android.os.Bundle?, hide: Boolean): RemoteViews {
+        val v = RemoteViews(context.packageName, R.layout.widget_chart)
+        v.setOnClickPendingIntent(R.id.widget_root, openApp(context, "/trends"))
+        v.setTextViewText(R.id.chart_title, kind.title)
+        val t = data?.trends
+        val drawable = t != null && kind.hasData(t)
+        v.setTextViewText(R.id.chart_headline, t?.let { kind.headline(it, hide) }.orEmpty())
+        v.setTextViewText(
+            R.id.chart_note,
+            when {
+                data == null -> status ?: "Loading…"
+                t == null -> "Update your server to see charts."
+                !drawable -> kind.empty
+                else -> kind.note(t, hide)
+            },
+        )
+        val height = (options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) ?: 0).takeIf { it > 0 } ?: 180
+        val width = (options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0).takeIf { it > 0 } ?: 280
+        // Short widgets give the footer's space to the chart, unless it has news.
+        val footer = data != null && (status != null || height >= 170)
+        v.setViewVisibility(R.id.footer, if (footer) View.VISIBLE else View.GONE)
+        v.setTextViewText(R.id.footer, footer(data, status))
+        v.setViewVisibility(R.id.chart_image, if (drawable) View.VISIBLE else View.INVISIBLE)
+        if (t != null && drawable) {
+            val d = context.resources.displayMetrics.density.coerceAtMost(3f)
+            val w = ((width - 28).coerceIn(120, 480) * d).toInt()
+            val h = ((height - 28 - 48 - if (footer) 20 else 0).coerceIn(50, 360) * d).toInt()
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            ChartPainter(Canvas(bitmap), w.toFloat(), h.toFloat(), d, CHART_COLORS, hide).draw(kind, t)
+            v.setImageViewBitmap(R.id.chart_image, bitmap)
+        }
+        return v
+    }
+
     private val TEXT = 0xFFFFFFFF.toInt()
     private val WARN = 0xFFFFD400.toInt()
     private val POS = 0xFF00BA7C.toInt()
     private val NEG = 0xFFF4212E.toInt()
+
+    private val CHART_COLORS = ChartColors(
+        bg = 0xFF000000.toInt(), text = TEXT, muted = 0xFF999999.toInt(), grid = 0x26FFFFFF, base = 0x59FFFFFF,
+        accent = 0xFF1D9BF0.toInt(), pos = POS, neg = NEG,
+    )
 
     private fun toJson(d: WidgetData): String = JSONObject()
         .put("month_label", d.monthLabel)
@@ -244,6 +320,7 @@ object Widgets {
         .put("left_cents", d.left)
         .put("as_of", d.asOf)
         .apply { d.budgets?.let { put("budgets", JSONObject(it.json)) } }
+        .apply { d.trends?.let { put("trends", JSONObject(it.json)) } }
         .put("recent", org.json.JSONArray(d.recent.map {
             JSONObject().put("id", it.id).put("date", it.date).put("name", it.name).put("category", it.category)
                 .put("color", it.color).put("amount_cents", it.amount).put("pending", it.pending)

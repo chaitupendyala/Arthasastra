@@ -7,4 +7,12 @@
     <string name="widget_budgets_desc">What\'s left in each budget this month</string>
     <string name="widget_snapshot_desc">Net worth, spent, income and what\'s left this month</string>
     <string name="widget_recent_desc">Your latest five transactions</string>
+    <string name="widget_pace">Spending pace</string>
+    <string name="widget_pace_desc">This month\'s spending against last month\'s</string>
+    <string name="widget_months">Income and spending</string>
+    <string name="widget_months_desc">Income against spending, month by month</string>
+    <string name="widget_usual">Against your usual</string>
+    <string name="widget_usual_desc">Categories running above or below your 3-month average</string>
+    <string name="widget_networth">Net worth over time</string>
+    <string name="widget_networth_desc">Your net worth, one reading a day</string>
 </resources>

@@ -5,6 +5,7 @@ mod budget_pages;
 pub mod fmt;
 mod pages;
 mod split_api;
+mod trend_pages;
 mod v1;
 
 use askama::Template;
@@ -25,6 +26,7 @@ pub fn router(state: AppState) -> Router {
         .route("/static/app.css", get(css))
         .route("/static/app.js", get(js))
         .route("/static/private.js", get(private_js))
+        .route("/static/charts.js", get(charts_js))
         .route("/static/split.js", get(split_js))
         .route("/static/icon.svg", get(icon))
         .route("/static/icon-192.png", get(icon_192))
@@ -37,6 +39,7 @@ pub fn router(state: AppState) -> Router {
         .route("/login", get(pages::login_page).post(pages::login_submit))
         .route("/logout", post(pages::logout))
         .route("/", get(pages::home))
+        .route("/trends", get(trend_pages::trends_page))
         .route("/budgets", get(budget_pages::budgets_page).post(budget_pages::budgets_save))
         .route("/transactions", get(pages::transactions))
         .route("/transactions/{id}", get(pages::transaction_page).post(pages::transaction_save))
@@ -67,6 +70,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/logout", post(v1::logout))
         .route("/api/v1/summary", get(v1::summary))
         .route("/api/v1/widget", get(v1::widget))
+        .route("/api/v1/trends", get(v1::trends))
         .route("/api/v1/categories", get(v1::categories))
         .route("/api/v1/budgets", get(v1::budgets))
         .route("/api/v1/budgets/{id}", post(v1::budget_save))
@@ -113,6 +117,9 @@ async fn js() -> Response {
 }
 async fn private_js() -> Response {
     asset("text/javascript; charset=utf-8", include_str!("../../static/private.js"))
+}
+async fn charts_js() -> Response {
+    asset("text/javascript; charset=utf-8", include_str!("../../static/charts.js"))
 }
 async fn split_js() -> Response {
     asset("text/javascript; charset=utf-8", include_str!("../../static/split.js"))

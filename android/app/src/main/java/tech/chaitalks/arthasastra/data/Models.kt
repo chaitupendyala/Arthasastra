@@ -47,6 +47,8 @@ data class Summary(
     val needsRelogin: List<String>,
     /** Budgeted categories for this month; null from a server without budgets. */
     val budgets: Budgets?,
+    /** Null from a server without charts. */
+    val pace: Pace?,
 ) {
     companion object {
         fun from(o: JSONObject) = Summary(
@@ -77,6 +79,7 @@ data class Summary(
             nextSync = o.getString("next_sync"),
             needsRelogin = o.getJSONArray("needs_relogin").strings(),
             budgets = o.optJSONObject("budgets")?.let(Budgets::from),
+            pace = o.optJSONObject("pace")?.let(Pace::from),
         )
     }
 }
@@ -357,6 +360,8 @@ data class WidgetData(
     val left: Long,
     val recent: List<MiniTxn>,
     val budgets: Budgets?,
+    /** Null from a server without charts. */
+    val trends: Trends?,
     val asOf: String,
 ) {
     companion object {
@@ -368,6 +373,7 @@ data class WidgetData(
             left = o.getLong("left_cents"),
             recent = o.getJSONArray("recent").objects().map(MiniTxn::from),
             budgets = o.optJSONObject("budgets")?.let(Budgets::from),
+            trends = o.optJSONObject("trends")?.let(Trends::from),
             asOf = o.getString("as_of"),
         )
     }

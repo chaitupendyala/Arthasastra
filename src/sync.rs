@@ -451,6 +451,7 @@ pub async fn run_for(state: &AppState, trigger: &str, only_item: Option<i64>) ->
 
     let finished = crate::db::now_rfc3339();
     let (status, added, modified, removed) = (report.status.as_str(), report.added as i64, report.modified as i64, report.removed as i64);
+    let today = state.today();
     let err_text = if report.errors.is_empty() { None } else { Some(report.errors.join("; ")) };
     state
         .db
@@ -459,6 +460,7 @@ pub async fn run_for(state: &AppState, trigger: &str, only_item: Option<i64>) ->
                 "UPDATE sync_runs SET finished_at = ?2, status = ?3, added = ?4, modified = ?5, removed = ?6, error = ?7 WHERE id = ?1",
                 params![run_id, finished, status, added, modified, removed, err_text],
             )?;
+            crate::trends::record_net_worth(c, today)?;
             Ok(())
         })
         .await?;

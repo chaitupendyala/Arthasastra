@@ -266,3 +266,18 @@ async fn budgets_api_widget_and_pages() {
     assert!(g["limit_cents"].is_null());
     assert_eq!(g["rollover"], false);
 }
+
+#[tokio::test]
+async fn trends_for_charts() {
+    let h = start(&[]).await;
+    h.sign_up().await;
+    h.post_form("/accounts/manual", &[("name", "Cash"), ("account_type", "depository"), ("balance", "500")]).await;
+    let v: serde_json::Value = h.get("/api/v1/trends").await.json().await.unwrap();
+    assert_eq!(v["net_worth"][0]["cents"], 50_000, "today's value is live: {v}");
+    assert_eq!(v["pace"]["comparable"], false);
+    assert_eq!(v["months"].as_array().unwrap().len(), 0);
+    let w: serde_json::Value = h.get("/api/v1/widget").await.json().await.unwrap();
+    assert_eq!(w["trends"], v);
+    assert!(h.get_ok("/trends").await.contains("the line appears tomorrow"));
+    assert_eq!(h.get("/static/charts.js").await.status(), 200);
+}

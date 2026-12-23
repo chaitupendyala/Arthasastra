@@ -45,6 +45,9 @@ class Api(private val session: Session) {
 
     suspend fun widget(): WidgetData = WidgetData.from(obj("/api/v1/widget"))
 
+    /** Everything the charts draw. */
+    suspend fun trends(): Trends = Trends.from(obj("/api/v1/trends"))
+
     /** Every spending category with its limit and this month's progress. */
     suspend fun budgets(month: String? = null): Budgets =
         Budgets.from(obj("/api/v1/budgets" + (month?.let { "?month=$it" } ?: "")))
