@@ -93,6 +93,21 @@ async fn demo_server() {
         })
         .unwrap();
 
+    // Ten months of daily net worth, ending near today's.
+    h.state
+        .db
+        .with(|c| {
+            for n in 1..300i64 {
+                let wobble = ((n as f64 / 19.0).sin() * 60_000.0 + (n as f64 / 7.0).cos() * 22_000.0) as i64;
+                c.execute(
+                    "INSERT OR REPLACE INTO net_worth_history (date, assets_cents, liabilities_cents) VALUES (?1, ?2, 0)",
+                    rusqlite::params![d(n), 4_920_000 - n * 2_700 + wobble],
+                )?;
+            }
+            Ok(())
+        })
+        .unwrap();
+
     println!("DEMO_URL={}", h.base);
     std::fs::write("/tmp/demo_url", &h.base).unwrap();
     tokio::time::sleep(std::time::Duration::from_secs(900)).await;

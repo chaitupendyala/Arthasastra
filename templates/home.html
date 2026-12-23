@@ -31,6 +31,14 @@
   {% if let Some(note) = prev_note %}<p class="muted small"><span class="pv"><span>{{ note }}</span></span></p>{% endif %}
 </section>
 
+{% if pace.any %}
+<section class="card">
+  <div class="card-head"><h2>Spending pace</h2><a class="pill" href="/trends">All trends</a></div>
+  <p class="muted chart-note">{% if !pace.amount.is_empty() %}<span class="pv"><span>{{ pace.amount }}</span></span>{% endif %}{{ pace.after }}</p>
+  <div class="chart" data-chart="pace" data-json="{{ pace.json }}"></div>
+</section>
+{% endif %}
+
 {% if has_accounts %}
 <section class="card budgets">
   <div class="card-head"><h2>Budgets</h2><a class="pill" href="/budgets">{% if budgets.any %}Edit{% else %}Set up{% endif %}</a></div>
@@ -112,3 +120,4 @@
   <p class="muted small">Last synced {{ last_sync }}</p>
 </section>
 {% endblock %}
+{% block scripts %}<script src="/static/charts.js?v=1.4"></script>{% endblock %}

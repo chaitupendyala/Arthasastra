@@ -44,6 +44,8 @@ sealed interface Screen {
     data object Updates : Screen
     data object Settings : Screen
     data object Budgets : Screen
+    data object Trends : Screen
+    data object WidgetPreview : Screen
     data class Txn(val id: Long) : Screen
     data class Split(val id: Long) : Screen
     data class AccountDetail(val id: Long) : Screen
@@ -134,6 +136,8 @@ private fun screenFor(uri: Uri): Screen? {
         parts[0] == "accounts" -> Screen.Accounts
         parts[0] == "settings" || parts[0] == "connections" -> Screen.Settings
         parts[0] == "budgets" -> Screen.Budgets
+        parts[0] == "trends" -> Screen.Trends
+        parts[0] == "widget-preview" && BuildConfig.DEBUG -> Screen.WidgetPreview
         parts.size >= 2 && parts[0] == "digests" -> parts[1].toLongOrNull()?.let { Screen.Digest(it) }
         parts.size == 1 && parts[0] == "digests" -> Screen.Updates
         parts.size >= 3 && parts[0] == "transactions" && parts[2] == "split" -> parts[1].toLongOrNull()?.let { Screen.Split(it) }
@@ -159,7 +163,7 @@ private fun MainApp(link: Uri?, onLinkHandled: () -> Unit) {
                     when (target) {
                         is Screen.Digest -> Screen.Updates
                         is Screen.AccountDetail -> Screen.Accounts
-                        is Screen.Budgets -> Screen.Home
+                        is Screen.Budgets, is Screen.Trends, is Screen.WidgetPreview -> Screen.Home
                         else -> Screen.Activity()
                     },
                 )
@@ -212,6 +216,8 @@ private fun MainApp(link: Uri?, onLinkHandled: () -> Unit) {
                     Screen.Updates -> UpdatesScreen()
                     Screen.Settings -> SettingsScreen()
                     Screen.Budgets -> BudgetsScreen()
+                    Screen.Trends -> TrendsScreen()
+                    Screen.WidgetPreview -> WidgetPreviewScreen()
                     is Screen.Txn -> TransactionScreen(s.id)
                     is Screen.Split -> SplitScreen(s.id)
                     is Screen.AccountDetail -> AccountScreen(s.id)

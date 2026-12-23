@@ -14,6 +14,7 @@
   function apply(on) {
     hidden = on;
     root.classList.toggle('private', on);
+    document.dispatchEvent(new Event('artha:amounts')); // charts redraw
     document.querySelectorAll('[data-hide-amounts]').forEach(function (b) {
       b.setAttribute('aria-pressed', on ? 'true' : 'false');
       b.title = on ? 'Show amounts' : 'Hide amounts';

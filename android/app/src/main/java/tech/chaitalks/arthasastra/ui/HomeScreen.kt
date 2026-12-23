@@ -87,6 +87,16 @@ private fun HomeContent(s: Summary, onMonth: (String?) -> Unit) {
             }
         }
 
+        s.pace?.takeIf { it.any }?.let { p ->
+            item { SectionTitle("Spending pace", null) }
+            item { PaceCard(p, s.isCurrentMonth) }
+            item {
+                TextButton(onClick = { nav.open(Screen.Trends) }, modifier = Modifier.padding(horizontal = 4.dp)) {
+                    Text("All trends", color = c.accent)
+                }
+            }
+        }
+
         s.budgets?.let { b ->
             item { SectionTitle("Budgets", if (b.any) masked(Money.leftOrOver(b.totalLeft)) else null) }
             if (!b.any) {

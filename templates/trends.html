@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Trends · Arthaśāstṛ{% endblock %}
+{% block header %}
+<a class="head-back" href="/" aria-label="Back to Home"><svg><use href="#i-back"/></svg></a>
+<div class="head-title"><h1>Trends</h1></div>
+{% endblock %}
+{% macro note(c) %}<p class="muted chart-note">{{ c.before }}{% if !c.amount.is_empty() %}<span class="pv"><span>{{ c.amount }}</span></span>{% endif %}{{ c.after }}</p>{% endmacro %}
+{% block content %}
+<section class="card">
+  <div class="card-head"><h2>Spending pace</h2><span class="big"><span class="pv"><span>{{ pace.headline }}</span></span></span></div>
+  {% if pace.any %}{% call note(pace) %}{% endcall %}
+  <div class="chart" data-chart="pace" data-json="{{ pace.json }}"></div>
+  {% else %}<p class="muted">No spending yet this month or last.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Income and spending</h2>
+  {% if months.any %}{% call note(months) %}{% endcall %}
+  <div class="chart" data-chart="months" data-json="{{ months.json }}"></div>
+  {% else %}<p class="muted">Months appear here once transactions have synced.</p>{% endif %}
+</section>
+<section class="card">
+  <h2>Against your usual</h2>
+  {% if categories.any %}{% call note(categories) %}{% endcall %}
+  <div class="chart" data-chart="categories" data-json="{{ categories.json }}"></div>
+  {% else %}<p class="muted">Nothing stands out yet. This compares each category with your last three months.</p>{% endif %}
+</section>
+<section class="card">
+  <div class="card-head"><h2>Net worth</h2><span class="big"><span class="pv"><span>{{ net_worth.headline }}</span></span></span></div>
+  {% if net_worth.any %}{% call note(net_worth) %}{% endcall %}
+  <div class="chart" data-chart="networth" data-json="{{ net_worth.json }}"></div>
+  {% else %}<p class="muted">Banks only report today's balances, so this starts now. One reading is saved each day; the line appears tomorrow.</p>{% endif %}
+</section>
+{% endblock %}
+{% block scripts %}<script src="/static/charts.js?v=1.4"></script>{% endblock %}

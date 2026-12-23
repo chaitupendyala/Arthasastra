@@ -21,7 +21,7 @@ use crate::auth::{self, AuthUser};
 use crate::budgets;
 use crate::reports::{self, month_start};
 use crate::sync::account_label;
-use crate::{money, recurring, AppState};
+use crate::{money, recurring, trends, AppState};
 
 // ------------------------------------------------------------------ errors
 
@@ -171,10 +171,11 @@ pub async fn summary(_: AuthUser, State(state): State<AppState>, Query(q): Query
     let current = month_start(today);
     let first = q.month.as_deref().and_then(parse_month).filter(|d| *d <= current).unwrap_or(current);
     let prev_first = first - Months::new(1);
-    let (summary, prev, inputs, paychecks, nw, last_sync, mb) = state
+    let (summary, prev, inputs, paychecks, nw, last_sync, mb, pace) = state
         .db
         .call(move |c| {
             let mb = budgets::month_budgets(c, first, today)?;
+            let pace = trends::pace(c, first, today)?;
             let summary = reports::month_summary(c, first)?;
             let prev = reports::month_summary(c, prev_first)?;
             let inputs = reports::recurring_inputs(c, today - Duration::days(400))?;
@@ -182,7 +183,7 @@ pub async fn summary(_: AuthUser, State(state): State<AppState>, Query(q): Query
             let nw = reports::net_worth(c)?;
             let last_sync: Option<String> =
                 c.query_row("SELECT MAX(finished_at) FROM sync_runs WHERE status IN ('ok', 'partial')", [], |r| r.get(0))?;
-            Ok((summary, prev, inputs, paychecks, nw, last_sync, mb))
+            Ok((summary, prev, inputs, paychecks, nw, last_sync, mb, pace))
         })
         .await?;
     let series = recurring::detect(&inputs, today);
@@ -214,14 +215,21 @@ pub async fn summary(_: AuthUser, State(state): State<AppState>, Query(q): Query
         "next_sync": pages::next_sync_label(&state),
         "needs_relogin": broken_banks(&state).await?,
         "budgets": budgets_json(&mb, false),
+        "pace": pace,
     }))
+}
+
+/// Everything the charts draw.
+pub async fn trends(_: AuthUser, State(state): State<AppState>) -> ApiResult {
+    let today = state.today();
+    ok(state.db.call(move |c| trends::trends(c, today)).await?)
 }
 
 /// Small payload for home-screen widgets.
 pub async fn widget(_: AuthUser, State(state): State<AppState>) -> ApiResult {
     let today = state.today();
     let first = month_start(today);
-    let (summary, nw, recent, mb) = state
+    let (summary, nw, recent, mb, trends) = state
         .db
         .call(move |c| {
             let mb = budgets::month_budgets(c, first, today)?;
@@ -241,7 +249,7 @@ pub async fn widget(_: AuthUser, State(state): State<AppState>) -> ApiResult {
                     }))
                 })?
                 .collect::<Result<_, _>>()?;
-            Ok((summary, nw, recent, mb))
+            Ok((summary, nw, recent, mb, trends::trends(c, today)?))
         })
         .await?;
     ok(json!({
@@ -253,6 +261,7 @@ pub async fn widget(_: AuthUser, State(state): State<AppState>) -> ApiResult {
         "top_categories": summary.by_category.into_iter().take(3).map(|c| json!({ "name": c.name, "color": c.color, "cents": c.cents })).collect::<Vec<_>>(),
         "recent": recent,
         "budgets": budgets_json(&mb, false),
+        "trends": trends,
         "as_of": state.now().to_rfc3339(),
     }))
 }

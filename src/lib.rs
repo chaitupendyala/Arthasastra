@@ -14,6 +14,7 @@ pub mod reports;
 pub mod scheduler;
 pub mod split;
 pub mod sync;
+pub mod trends;
 pub mod web;
 
 use std::sync::Arc;

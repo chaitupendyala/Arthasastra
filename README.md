@@ -20,6 +20,9 @@ Read how I built it: [Self-Hosted Expense Tracker on a Raspberry Pi with Plaid a
 - Paid for everyone? Upload the bill, pick who had what, and only your share
   counts toward spending and budgets. You get each person's amount to copy
   into Splitwise.
+- Trends: spending against last month, income against spending by month,
+  categories against your usual, and net worth over time. In the Android app
+  each chart is also a home-screen widget.
 - Android app with home-screen widgets; the website works on any device.
 - Everything is stored in one encrypted SQLite file, backed up nightly.
 
@@ -54,6 +57,18 @@ All figures are fake demo data.
     <td align="center">Settings</td>
     <td align="center">First run</td>
   </tr>
+  <tr>
+    <td width="25%"><img src="docs/screenshots/android-trends.png" alt="Trends"></td>
+    <td width="25%"><img src="docs/screenshots/android-widgets.png" alt="Chart widgets"></td>
+    <td width="25%"></td>
+    <td width="25%"></td>
+  </tr>
+  <tr>
+    <td align="center">Trends</td>
+    <td align="center">Chart widgets</td>
+    <td></td>
+    <td></td>
+  </tr>
 </table>
 
 ### Web
@@ -82,6 +97,7 @@ in Docker Compose. The Android app and the website talk to the same server.
 | Budgets | A limit per expense category repeats monthly; changing it applies from the current month on, so past months keep theirs. Spending counts the same way as the home page. Each budget is compared with an even pace through the month (amber once it runs 10 points ahead, red when over). Rollover is opt-in per category: from the month it is turned on, what's left carries forward and overspending comes out of it. Crossing 80% or going over is added to that sync's notification, once per category per month. |
 | Bill splitting | Upload a photo or PDF of a bill to any charge. It's read into lines (items, tax, tip, fees, discounts) on the Pi with Tesseract, or by Claude if you choose. If the card was charged more than the bill and the bill has no tip, the difference is added as the tip. You add people by name: everyone you've split with before comes up as you type (most used first), and the Android app also suggests names from your phone's contacts. You pick who had what in a grid: items down the side, people across the top, each share 1×, 2×, ½× or any ratio. Tax, tip and fees follow what each person's items came to; shares are rounded so they add up to the cent. Saving makes only your share count toward spending and budgets, and lists everyone's amount with a Copy button for entering in Splitwise (as an expense split by exact amounts), a tick to mark who's done, and Copy all / Share for the whole list. Nothing talks to Splitwise directly, so no Splitwise account features are needed. A split made while a charge is pending moves to the posted charge, which is flagged if its amount no longer matches. |
 | Recurring | Detected locally: same merchant, regular interval, stable amount. Groceries, restaurants, shopping, gas and personal care are left out, since a weekly grocery run is a habit, not a bill. |
+| Trends | Spending pace compares the running total with the month before, day by day. "Against your usual" compares each category so far with its average by the same day of the last three months, so a half-finished month is judged fairly. A bank's first month is left out of averages if its history starts partway through. Net worth is saved once a day (the day's last reading); banks only report today's balances, so its history starts when you install this version, and linking or hiding an account shows as a step. |
 | Alerts | A bank that needs a fresh login is paused and alerted once. Three failed syncs in a row trigger one alert. A failed backup triggers an alert. |
 
 ## Set up
@@ -152,7 +168,8 @@ The first time it opens, you land on **Settings**:
   the account.
 
 Add the widgets from your home screen: long-press → **Widgets** →
-**Arthaśāstṛ** (net worth and this month, budgets, or recent transactions).
+**Arthaśāstṛ** (net worth and this month, budgets, recent transactions, or
+one of the four charts).
 
 Prefer the website? Open the server address in your phone's browser and
 choose **Add to Home Screen**.
@@ -295,7 +312,8 @@ sign (positive = money out).
 | `POST setup` | First run only: create the account, returns a token |
 | `GET me` | The signed-in username |
 | `GET summary?month=YYYY-MM` | Everything on the home page |
-| `GET widget` | Net worth, this month, budgets, last 5 transactions |
+| `GET trends` | Everything the charts draw |
+| `GET widget` | Net worth, this month, budgets, last 5 transactions, trends |
 | `GET budgets?month=YYYY-MM` | Every spending category with its limit, spent, left, pace and status |
 | `POST budgets/{category_id}` | Save `{limit: "400" or null, rollover}`; applies from this month on |
 | `GET transactions?q&account&category&from&to&min&max&page` | 50 per page |

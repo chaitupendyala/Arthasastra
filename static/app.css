@@ -517,3 +517,41 @@ button.head-nw:focus-visible, button.kpi:focus-visible, button.nw-box:focus-visi
 .private .io .bar > span { width: 0 !important; }
 .private input.pv-input { -webkit-text-security: disc; }
 @media (min-width: 1000px) { button.head-nw { display: none; } }
+
+/* -------------------------------------------------------------- charts */
+.chart { position: relative; margin-top: 12px; touch-action: pan-y; }
+.chart > svg { display: block; width: 100%; height: auto; stroke: none; }
+.chart text { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.card > p.chart-note.muted { margin-top: -6px; }
+.card-head .big { margin-bottom: 12px; }
+.c-grid { stroke: var(--line); stroke-width: 1; }
+.c-base { stroke: var(--field-line); stroke-width: 1; }
+.c-rule { stroke: var(--muted); stroke-width: 1; }
+.c-line { fill: none; stroke-width: 2; }
+.c-this { stroke: var(--accent); }
+.c-prev { stroke: var(--muted); stroke-dasharray: 1 5; }
+.c-area { fill: var(--accent); opacity: .1; }
+.c-dot { fill: var(--accent); stroke: var(--bg); stroke-width: 2; }
+.f1 { fill: var(--accent); }
+.f2 { fill: var(--pos); }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-bottom: 8px; font-size: 13px; line-height: 16px; color: var(--muted); }
+.chart-legend span { display: flex; align-items: center; gap: 6px; }
+.k-line { width: 16px; border-top: 2px solid var(--accent); }
+.k-line.dotted { border-top: 2px dotted var(--muted); }
+.k-box { width: 10px; height: 10px; border-radius: 2px; }
+.k-box.c1 { background: var(--accent); }
+.k-box.c2 { background: var(--pos); }
+.k-box.c3 { background: var(--neg); }
+.chart-tip {
+  position: absolute; z-index: 5; pointer-events: none; padding: 6px 10px; border-radius: 8px; white-space: nowrap;
+  background: var(--bg); box-shadow: var(--shadow); font-size: 13px; line-height: 18px; font-variant-numeric: tabular-nums;
+}
+.vs { list-style: none; margin: 0; padding: 0; }
+.vs li { display: grid; grid-template-columns: minmax(0, 9.5em) 1fr 4.5em; align-items: center; gap: 8px; min-height: 32px; }
+.vs-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vs-amt { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+.vs-track { position: relative; height: 14px; }
+.vs-track::before { content: ""; position: absolute; left: 50%; top: -9px; bottom: -9px; width: 1px; background: var(--field-line); }
+.vs-track i { position: absolute; top: 0; bottom: 0; }
+.vs-track .more { left: 50%; background: var(--neg); border-radius: 0 4px 4px 0; }
+.vs-track .less { right: 50%; background: var(--accent); border-radius: 4px 0 0 4px; }

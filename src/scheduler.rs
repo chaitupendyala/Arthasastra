@@ -42,6 +42,19 @@ async fn sleep_until(target: DateTime<Utc>) {
 }
 
 pub fn spawn(state: AppState) {
+    // Syncs save the day's net worth too; this covers manual accounts and
+    // days without a sync.
+    let nw_state = state.clone();
+    tokio::spawn(async move {
+        loop {
+            let today = nw_state.today();
+            if let Err(e) = nw_state.db.call(move |c| crate::trends::record_net_worth(c, today)).await {
+                tracing::error!("saving net worth failed: {e:#}");
+            }
+            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+        }
+    });
+
     let sync_state = state.clone();
     tokio::spawn(async move {
         if sync_state.plaid.is_none() {

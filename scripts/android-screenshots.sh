@@ -49,6 +49,9 @@ open "transactions/$TXN"; shot transaction
 open accounts; shot accounts
 if [ -n "$DIGEST" ]; then open "digests/$DIGEST"; shot update; fi
 open settings; shot settings
+open trends; shot trends 6
+open widget-preview; shot widgets 6
+adb shell input swipe 500 1900 500 500 300; shot widgets-small 3
 
 adb shell cmd uimode night yes
 sleep 3
