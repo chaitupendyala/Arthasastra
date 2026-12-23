@@ -32,6 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -74,27 +76,27 @@ private fun AccountsList(data: AccountsData) {
     val groups = data.accounts.groupBy(::groupOf).toSortedMap()
     LazyColumn(Modifier.fillMaxSize()) {
         item {
-            Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            Column(Modifier.fillMaxWidth().togglesAmounts().padding(16.dp)) {
                 Text("Net worth", color = c.muted, fontSize = 14.sp)
                 Text(
-                    Money.fmt(data.netWorth.total), fontSize = 32.sp, fontWeight = FontWeight.ExtraBold,
-                    color = if (data.netWorth.total < 0) c.neg else c.text,
+                    masked(Money.fmt(data.netWorth.total)), fontSize = 32.sp, fontWeight = FontWeight.ExtraBold,
+                    color = signColor(data.netWorth.total),
                 )
-                Text("${Money.fmt(data.netWorth.assets)} assets · ${Money.fmt(data.netWorth.liabilities)} owed", color = c.muted, fontSize = 14.sp)
+                Text("${masked(Money.fmt(data.netWorth.assets))} assets · ${masked(Money.fmt(data.netWorth.liabilities))} owed", color = c.muted, fontSize = 14.sp)
             }
         }
         if (data.accounts.isEmpty()) item { EmptyView("No accounts yet. Link a bank on the website, or add a manual account.") }
         groups.forEach { (g, list) ->
             item(key = "g$g") {
                 val total = list.sumOf { it.balance ?: 0L }
-                SectionTitle(GROUP_TITLES[g], if (g == 5) null else Money.fmt(total))
+                SectionTitle(GROUP_TITLES[g], if (g == 5) null else masked(Money.fmt(total)))
             }
             items(list, key = { "a${it.id}" }) { a ->
                 ListRow(onClick = { nav.open(Screen.AccountDetail(a.id)) }) {
                     TwoLines(a.label, "${a.institution} · ${a.typeLabel}", dim = a.hidden)
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
-                            a.balance?.let { Money.fmt(it) } ?: "—", fontWeight = FontWeight.Bold,
+                            masked(a.balance?.let { Money.fmt(it) } ?: "—"), fontWeight = FontWeight.Bold,
                             color = if (a.liability) c.neg else c.text,
                         )
                         if (a.needsRelogin) Tag("Needs sign-in", c.warn)
@@ -213,7 +215,7 @@ private fun AccountBody(d: AccountDetail, onChanged: () -> Unit) {
             Column(Modifier.fillMaxWidth().padding(16.dp)) {
                 Text("${a.institution} · ${a.typeLabel}", color = c.muted, fontSize = 14.sp)
                 Text(
-                    a.balance?.let { Money.fmt(it) } ?: "—", fontSize = 32.sp, fontWeight = FontWeight.ExtraBold,
+                    masked(a.balance?.let { Money.fmt(it) } ?: "—"), fontSize = 32.sp, fontWeight = FontWeight.ExtraBold,
                     color = if (a.liability) c.neg else c.text,
                 )
                 a.balanceUpdatedAt?.let { Text("Updated ${Dates.ago(it)}", color = c.muted, fontSize = 13.sp) }
@@ -222,11 +224,11 @@ private fun AccountBody(d: AccountDetail, onChanged: () -> Unit) {
                 Row {
                     Column(Modifier.weight(1f)) {
                         Text("In this month", color = c.muted, fontSize = 13.sp)
-                        Text(Money.fmt(d.monthIn), color = c.pos, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text(masked(Money.fmt(d.monthIn)), color = c.pos, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     }
                     Column(Modifier.weight(1f)) {
                         Text("Out this month", color = c.muted, fontSize = 13.sp)
-                        Text(Money.fmt(d.monthOut), color = c.text, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        Text(masked(Money.fmt(d.monthOut)), color = c.text, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     }
                 }
             }
@@ -239,6 +241,7 @@ private fun AccountBody(d: AccountDetail, onChanged: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         balance, { balance = it }, label = { Text("Balance") }, singleLine = true,
+                        visualTransformation = if (model.amountsHidden) PasswordVisualTransformation() else VisualTransformation.None,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal), modifier = Modifier.fillMaxWidth(),
                     )
                 }

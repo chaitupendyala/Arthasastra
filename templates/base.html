@@ -12,7 +12,8 @@
 <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials">
 <link rel="icon" href="/static/icon.svg">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png">
-<link rel="stylesheet" href="/static/app.css">
+<link rel="stylesheet" href="/static/app.css?v=1.3">
+<script src="/static/private.js"></script>
 <title>{% block title %}Arthaśāstṛ{% endblock %}</title>
 {% block head %}{% endblock %}
 </head>
@@ -53,10 +54,10 @@
       <a class="head-logo" href="/" aria-label="Arthaśāstṛ home"><svg><use href="#i-mark"/></svg></a>
       <div class="head-title"><h1>Arthaśāstṛ</h1></div>
       {% endblock %}
-      <a class="head-nw" href="/accounts" title="Everything you own minus everything you owe">
+      <button class="head-nw" type="button" data-hide-amounts>
         <span class="nw-label">Net worth</span>
-        <span class="nw-value{% if chrome.net_worth_negative %} neg{% endif %}" id="net-worth">{{ chrome.net_worth }}</span>
-      </a>
+        <span class="nw-value{% if chrome.net_worth_negative %} neg{% endif %}"><span class="pv"><span id="net-worth">{{ chrome.net_worth }}</span></span></span>
+      </button>
     </header>
     {% for name in chrome.needs_relogin %}
     <a class="banner warn" href="/connections"><span class="banner-icon" aria-hidden="true">!</span><span>{{ name }} needs you to sign in again. Tap to fix.</span></a>
@@ -74,10 +75,10 @@
       </form>
       <section class="box">
         <h2 class="box-title">Net worth</h2>
-        <a class="box-row nw-box" href="/accounts">
-          <span class="nw-big{% if chrome.net_worth_negative %} neg{% endif %}">{{ chrome.net_worth }}</span>
+        <button class="box-row nw-box" type="button" data-hide-amounts>
+          <span class="nw-big{% if chrome.net_worth_negative %} neg{% endif %}"><span class="pv"><span>{{ chrome.net_worth }}</span></span></span>
           <span class="muted">Everything you own minus everything you owe</span>
-        </a>
+        </button>
       </section>
       <section class="box">
         <h2 class="box-title">Shortcuts</h2>

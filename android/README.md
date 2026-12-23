@@ -6,6 +6,9 @@ follows your phone's light or dark setting and has three home-screen widgets.
 - **Home**: net worth, this month's spent / income / left, spending by
   category (tap one to see its transactions), budgets with what's left,
   bills coming up, paychecks, and earlier months.
+- **Hide amounts**: tap net worth, spent, income or left to show `***` on Home,
+  Accounts, Budgets and their widgets; tap again to bring them back. Single
+  transactions (Activity) stay visible.
 - **Budgets** (from Home or Settings): set, change or remove a monthly limit
   per category, start from the 3-month average, and turn on rollover.
 - **Activity**: every transaction grouped by day, with search; pull to
